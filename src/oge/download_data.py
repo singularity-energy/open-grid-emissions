@@ -555,6 +555,25 @@ def download_raw_eia860m_december(year: int):
     )
 
 
+def download_eia_electric_power_monthly_trade():
+    """Downloads Table 7.1 of EIA's Electric Power Monthly, U.S. electricity imports from
+    and exports to Canada and Mexico, which EIA collects on Form EIA-111.
+
+    The table has annual totals from 2016 onward, and is updated every month. A file
+    that's already downloaded isn't downloaded again, so delete it to get the latest
+    version.
+
+    See: https://www.eia.gov/electricity/monthly/
+    """
+    os.makedirs(downloads_folder("eia_electric_power_monthly"), exist_ok=True)
+    download_helper(
+        "https://www.eia.gov/electricity/monthly/xls/table_7_01.xlsx",
+        downloads_folder(
+            "eia_electric_power_monthly/table_7_01_international_trade.xlsx"
+        ),
+    )
+
+
 def download_eia_electric_power_annual():
     """Downloads EIA Electric Power Annual uncontrolled emission factors.
 

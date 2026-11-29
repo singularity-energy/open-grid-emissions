@@ -893,6 +893,190 @@ def load_raw_eia923_puerto_rico_generation_fuel(year: int) -> pd.DataFrame:
     return apply_dtypes(generation_fuel)
 
 
+def load_raw_eia923_state_fuel_increments(year: int) -> pd.DataFrame:
+    """Loads EIA's state-level estimates of annual net generation from the raw EIA-923.
+
+    These are the rows with plant ID 99999 ("State-Fuel Level Increment"), which hold
+    EIA's estimates for plants that didn't respond or whose data wasn't verified, by
+    state, sector, prime mover and fuel. PUDL drops them, but EIA includes them in its
+    published totals, such as net generation in the State Electricity Profiles. Puerto
+    Rico is reported on a separate sheet, so it isn't included.
+
+    Args:
+        year (int): a four-digit year.
+
+    Returns:
+        pd.DataFrame: one row per state, sector, prime mover and energy source, with
+            the columns `report_date`, `state`, `sector_id_eia`, `prime_mover_code`,
+            `energy_source_code` and `net_generation_mwh`.
+    """
+    is_early_release = (year == current_early_release_year) and (
+        current_early_release_year != latest_validated_year
+    )
+    directory = f"eia923/f923_{year}er" if is_early_release else f"eia923/f923_{year}"
+    filepath = find_downloaded_file(
+        directory, f"EIA923_Schedules_2_3_4_5_M_12_{year}*.xlsx"
+    )
+
+    # the number of title rows above the column names changes between years
+    title_rows = pd.read_excel(
+        filepath, sheet_name="Page 1 Generation and Fuel Data", header=None, nrows=15
+    )
+    header_row = title_rows.eq("Plant Id").any(axis=1).idxmax()
+    increments = pd.read_excel(
+        filepath,
+        sheet_name="Page 1 Generation and Fuel Data",
+        header=header_row,
+        na_values=".",
+    )
+    increments.columns = increments.columns.str.replace("\n", " ")
+
+    increments = increments.rename(
+        columns={
+            "Plant Id": "plant_id_eia",
+            "Plant State": "state",
+            "EIA Sector Number": "sector_id_eia",
+            "Reported Prime Mover": "prime_mover_code",
+            "Reported Fuel Type Code": "energy_source_code",
+            "Net Generation (Megawatthours)": "net_generation_mwh",
+        }
+    )
+    increments = increments[increments["plant_id_eia"] == 99999].copy()
+    increments["report_date"] = pd.Timestamp(year=year, month=1, day=1)
+    increments = increments[
+        [
+            "report_date",
+            "state",
+            "sector_id_eia",
+            "prime_mover_code",
+            "energy_source_code",
+            "net_generation_mwh",
+        ]
+    ]
+
+    return apply_dtypes(increments)
+
+
+def load_raw_eia923_source_and_disposition(year: int) -> pd.DataFrame:
+    """Loads the annual electricity sources and dispositions of nonutility plants from
+    the raw EIA-923 (Schedules 6 and 7), which PUDL doesn't include.
+
+    Args:
+        year (int): a four-digit year.
+
+    Returns:
+        pd.DataFrame: one row per plant, with the columns `report_date`,
+            `plant_id_eia`, `state`, `sector_id_eia`, `gross_generation_mwh`,
+            `incoming_electricity_mwh`, `station_use_mwh` and `direct_use_mwh`.
+            `direct_use_mwh` is all the electricity used by the plant's manufacturing
+            or service process, including purchased electricity.
+    """
+    is_early_release = (year == current_early_release_year) and (
+        current_early_release_year != latest_validated_year
+    )
+    directory = f"eia923/f923_{year}er" if is_early_release else f"eia923/f923_{year}"
+    filepath = find_downloaded_file(
+        directory, f"EIA923_Schedules_6_7_NU_SourceNDisposition_{year}*.xlsx"
+    )
+
+    # the number of title rows above the column names can change between years
+    title_rows = pd.read_excel(filepath, header=None, nrows=15)
+    header_row = title_rows.eq("Plant Code").any(axis=1).idxmax()
+    source_and_disposition = pd.read_excel(filepath, header=header_row, na_values=".")
+    source_and_disposition.columns = (
+        source_and_disposition.columns.str.replace("\n", " ")
+        .str.replace(r"\s+", " ", regex=True)
+        .str.strip()
+    )
+
+    source_and_disposition = source_and_disposition.rename(
+        columns={
+            "Plant Code": "plant_id_eia",
+            "Plant State": "state",
+            "Sector Code": "sector_id_eia",
+            "Gross Generation": "gross_generation_mwh",
+            "Incoming Electricity": "incoming_electricity_mwh",
+            "Station_Use": "station_use_mwh",
+            "Direct_Use": "direct_use_mwh",
+        }
+    )
+    # drop the notes below the table
+    source_and_disposition = source_and_disposition[
+        pd.to_numeric(source_and_disposition["plant_id_eia"], errors="coerce").notna()
+    ]
+    source_and_disposition["report_date"] = pd.Timestamp(year=year, month=1, day=1)
+    source_and_disposition = source_and_disposition[
+        [
+            "report_date",
+            "plant_id_eia",
+            "state",
+            "sector_id_eia",
+            "gross_generation_mwh",
+            "incoming_electricity_mwh",
+            "station_use_mwh",
+            "direct_use_mwh",
+        ]
+    ]
+
+    return apply_dtypes(source_and_disposition)
+
+
+def load_eia_international_trade(year: int) -> pd.DataFrame:
+    """Loads annual U.S. electricity imports and exports from Table 7.1 of EIA's
+    Electric Power Monthly.
+
+    EIA collects these on Form EIA-111 from the owners of the facilities that cross the
+    border with Canada and Mexico, and uses the same values in its State Electricity
+    Profiles. The table has annual totals from 2016 onward.
+
+    Args:
+        year (int): a four-digit year.
+
+    Raises:
+        ValueError: if the table has no annual total for `year`.
+
+    Returns:
+        pd.DataFrame: one row for the year, with the columns `report_date`,
+            `international_imports_mwh` and `international_exports_mwh`.
+    """
+    filepath = downloads_folder(
+        "eia_electric_power_monthly/table_7_01_international_trade.xlsx"
+    )
+    table = pd.read_excel(filepath, header=None)
+    first_column = table[0].astype(str).str.strip()
+
+    # the U.S. totals are in the two columns under the "U.S. Total" group title, which
+    # is on the row above the column names
+    header_row = first_column.eq("Period").idxmax()
+    us_total_column = table.iloc[header_row - 1].eq("U.S. Total").to_numpy().argmax()
+
+    # annual totals are listed one row per year below an "Annual Totals" row, followed
+    # by monthly values below a row for each year (for example, "Year 2025")
+    annual_start = first_column.eq("Annual Totals").idxmax()
+    annual = table.iloc[annual_start + 1 :]
+    annual = annual[first_column.iloc[annual_start + 1 :] == str(year)]
+    if annual.empty:
+        raise ValueError(
+            f"{filepath} has no annual total for {year}. It has annual totals from 2016 "
+            "onward, so a newer version may be needed: delete the file to download it "
+            "again."
+        )
+
+    trade = pd.DataFrame(
+        {
+            "report_date": [pd.Timestamp(year=year, month=1, day=1)],
+            "international_imports_mwh": [
+                pd.to_numeric(annual.iloc[0, us_total_column], errors="coerce")
+            ],
+            "international_exports_mwh": [
+                pd.to_numeric(annual.iloc[0, us_total_column + 1], errors="coerce")
+            ],
+        }
+    )
+
+    return apply_dtypes(trade)
+
+
 def update_epa_to_eia_map(cems_df: pd.DataFrame, year: int) -> pd.DataFrame:
     """Updates the plant_id_eia column in the CEMS data frame loaded from pudl based
     on the manual epa_eia_crosswalk_manual table.
