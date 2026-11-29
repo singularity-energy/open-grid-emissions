@@ -13,8 +13,6 @@ from oge.constants import (
     CLEAN_FUELS,
     ConversionFactors,
     earliest_data_year,
-    earliest_puerto_rico_data_year,
-    earliest_mats_data_year,
     earliest_validated_year,
     latest_validated_year,
     current_early_release_year,
@@ -30,7 +28,11 @@ from oge.filepaths import (
     pudl_storage_options,
     reference_table_folder,
 )
-from oge.download_data import get_pudl_release
+from oge.download_data import (
+    earliest_mats_data_year,
+    earliest_puerto_rico_data_year,
+    get_pudl_release,
+)
 from oge.logging_util import get_logger
 
 logger = get_logger(__name__)
@@ -138,7 +140,7 @@ def load_mats_data(year: int) -> pd.DataFrame:
 
     MATS hourly data only exists for coal- and petroleum coke-fired units that monitor
     Hg with a CEMS or sorbent traps, so most CEMS units have no rows. Missing hours are
-    not substituted. No MATS data exists before `constants.earliest_mats_data_year`, so
+    not substituted. No MATS data exists before `download_data.earliest_mats_data_year`, so
     an empty table is returned for earlier years.
 
     Args:
