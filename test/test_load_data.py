@@ -686,3 +686,47 @@ def test_load_raw_eia923_source_and_disposition(monkeypatch, tmp_path):
     assert pd.isna(source_and_disposition["incoming_electricity_mwh"].iloc[1])
     # a plant without a state keeps a blank state, so it can be left out later
     assert pd.isna(source_and_disposition["state"].iloc[1])
+
+
+def test_load_raw_eia861_customer_sited_sales(monkeypatch, tmp_path):
+    """Each customer-sited plant's total sales should be read from the TOTAL group of
+    columns, not from a customer class, and its balancing authority should be "UNK" if
+    blank, matching EIA's state-level sales adjustment. Plants in Puerto Rico and the
+    notes below the table should be dropped.
+
+    The file has two rows of group titles above the column names, and the same column
+    names under each group.
+    """
+    rows = [
+        [None] * 6 + ["RESIDENTIAL", None, None, "TOTAL", None, None],
+        [None] * 6 + ["Revenues", "Sales", "Customers"] * 2,
+        [
+            "Data Year",
+            "Utility Number",
+            "Utility Name",
+            "Facility Number",
+            "STATE",
+            "BA Code",
+        ]
+        + ["Thousand Dollars", "Megawatthours", "Count"] * 2,
+        [2023, 1, "Utility A", 100, "CA", "CISO", 5, 50, 1, 8, 80, 2],
+        [2023, 20, "Utility B", 101, "FL", None, ".", ".", ".", 3, 30, 1],
+        [2023, 21, "Utility C", 102, "PR", "PREPA", 4, 40, 1, 9, 90, 1],
+        ["NOTE: sales by customer-sited plants"] + [None] * 11,
+    ]
+    filepath = tmp_path / "Sales_Ult_Cust_CS_2023.xlsx"
+    pd.DataFrame(rows).to_excel(filepath, header=False, index=False)
+    monkeypatch.setattr(
+        load_data, "find_downloaded_file", lambda directory, pattern: str(filepath)
+    )
+
+    customer_sited = load_data.load_raw_eia861_customer_sited_sales(2023)
+
+    assert list(customer_sited["plant_id_eia"]) == [100, 101]
+    # total sales, not residential sales
+    assert list(customer_sited["sales_mwh"]) == [80.0, 30.0]
+    assert list(customer_sited["balancing_authority_code_eia"]) == ["CISO", "UNK"]
+    assert (customer_sited["report_date"] == pd.Timestamp("2023-01-01")).all()
+    # earlier years have a different layout
+    with pytest.raises(NotImplementedError):
+        load_data.load_raw_eia861_customer_sited_sales(2012)
