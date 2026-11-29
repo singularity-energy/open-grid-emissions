@@ -29,6 +29,7 @@ from oge.filepaths import (
     reference_table_folder,
 )
 from oge.download_data import (
+    earliest_customer_sited_sales_year,
     earliest_mats_data_year,
     earliest_puerto_rico_data_year,
     get_pudl_release,
@@ -39,12 +40,13 @@ logger = get_logger(__name__)
 
 
 def is_early_release_year(year: int) -> bool:
-    """Checks whether a year's raw EIA-860 and EIA-923 files are an early release.
+    """Checks whether a year's raw EIA files are an early release.
 
-    EIA publishes the most recent year's data as an early release, in different folders
-    and files from the final release. `current_early_release_year` is only loaded from
-    the early release while it's newer than `latest_validated_year`; once the two are
-    the same year, that year's final release is used.
+    EIA publishes the most recent year's EIA-860, EIA-861 and EIA-923 data as an early
+    release, in different folders and files from the final release.
+    `current_early_release_year` is only loaded from the early release while it's newer
+    than `latest_validated_year`; once the two are the same year, that year's final
+    release is used.
 
     Args:
         year (int): a four-digit year.
@@ -1088,6 +1090,86 @@ def load_eia_international_trade(year: int) -> pd.DataFrame:
     )
 
     return apply_dtypes(trade)
+
+
+def load_raw_eia861_customer_sited_sales(year: int) -> pd.DataFrame:
+    """Loads sales to ultimate customers by customer-sited plants from the raw EIA-861.
+
+    Customer-sited plants are nonutility plants that sell electricity directly to an end
+    user on the same site, so this electricity doesn't travel over the grid. EIA
+    collects these sales on Form EIA-923 and publishes them with the EIA-861 files, but
+    PUDL doesn't include them.
+
+    Args:
+        year (int): a four-digit year.
+
+    Raises:
+        NotImplementedError: if `year` is before `earliest_customer_sited_sales_year`,
+            because the file has a different layout in earlier years.
+        ValueError: if the file has no total sales column.
+
+    Returns:
+        pd.DataFrame: one row per plant, with the columns `report_date`,
+            `plant_id_eia`, `utility_id_eia`, `state`, `balancing_authority_code_eia`
+            and `sales_mwh`.
+    """
+    if year < earliest_customer_sited_sales_year:
+        raise NotImplementedError(
+            f"Customer-sited sales aren't loaded before "
+            f"{earliest_customer_sited_sales_year}."
+        )
+    directory = (
+        f"eia861/f861{year}er" if is_early_release_year(year) else f"eia861/f861{year}"
+    )
+    filepath = find_downloaded_file(directory, f"Sales_Ult_Cust_CS_{year}.xls*")
+
+    # find the row of column names, below two rows of group titles
+    title_rows = pd.read_excel(filepath, header=None, nrows=10)
+    header_row = title_rows.eq("Utility Number").any(axis=1).idxmax()
+    customer_sited = pd.read_excel(filepath, header=header_row, na_values=".")
+
+    # sales are reported for each customer class and in total, with the same column
+    # names under each group title, so find the sales column under the TOTAL group
+    group_titles = title_rows.iloc[header_row - 2].ffill()
+    column_names = title_rows.iloc[header_row]
+    is_total_sales = (group_titles == "TOTAL") & (column_names == "Megawatthours")
+    if not is_total_sales.any():
+        raise ValueError(f"No total sales column found in {filepath}")
+    total_sales = customer_sited.iloc[:, is_total_sales.to_numpy().argmax()]
+
+    customer_sited = pd.DataFrame(
+        {
+            "plant_id_eia": customer_sited["Facility Number"],
+            "utility_id_eia": customer_sited["Utility Number"],
+            "state": customer_sited["STATE"],
+            "balancing_authority_code_eia": customer_sited["BA Code"],
+            "sales_mwh": pd.to_numeric(total_sales, errors="coerce"),
+        }
+    )
+    # drop the notes below the table
+    customer_sited = customer_sited[customer_sited["utility_id_eia"].notna()]
+    # EIA's state-level sales adjustment uses the code "UNK" for sales without a
+    # balancing authority
+    customer_sited["balancing_authority_code_eia"] = customer_sited[
+        "balancing_authority_code_eia"
+    ].fillna("UNK")
+    # the EIA-861 sales table in PUDL only includes the 50 states and DC
+    customer_sited = customer_sited[
+        ~customer_sited["state"].isin(["PR", "GU", "VI", "AS", "MP"])
+    ]
+    customer_sited["report_date"] = pd.Timestamp(year=year, month=1, day=1)
+    customer_sited = customer_sited[
+        [
+            "report_date",
+            "plant_id_eia",
+            "utility_id_eia",
+            "state",
+            "balancing_authority_code_eia",
+            "sales_mwh",
+        ]
+    ]
+
+    return apply_dtypes(customer_sited)
 
 
 def update_epa_to_eia_map(cems_df: pd.DataFrame, year: int) -> pd.DataFrame:
