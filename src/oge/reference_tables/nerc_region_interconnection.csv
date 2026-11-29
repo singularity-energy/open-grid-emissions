@@ -1,0 +1,19 @@
+nerc_region,nerc_region_name,interconnection
+ECAR,East Central Area Reliability Coordination Agreement,eastern
+ERCOT,Electric Reliability Council of Texas,ercot
+FRCC,Florida Reliability Coordinating Council,eastern
+MAAC,Mid-Atlantic Area Council,eastern
+MAIN,Mid-America Interconnected Network,eastern
+MAPP,Mid-Continent Area Power Pool,eastern
+MRO,Midwest Reliability Organization,eastern
+NPCC,Northeast Power Coordinating Council,eastern
+RFC,ReliabilityFirst,eastern
+SERC,SERC Reliability Corporation,eastern
+SPP,Southwest Power Pool Regional Entity,eastern
+TRE,Texas Reliability Entity,ercot
+WECC,Western Electricity Coordinating Council,western
+ASCC,Alaska Systems Coordinating Council,
+HICC,Hawaii Coordinating Council,
+AK,Alaska,
+HI,Hawaii,
+PR,Puerto Rico,
