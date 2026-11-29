@@ -5,6 +5,9 @@ import pandas as pd
 import pytest
 
 import oge.grid_gross_loss as grid_gross_loss
+from oge.column_checks import apply_dtypes
+
+REPORT_DATE = pd.Timestamp("2023-01-01")
 
 
 @pytest.fixture
@@ -48,7 +51,31 @@ def sales():
     )
 
 
-def test_calculate_loss_ratios_matches_eia_definition(operational_data, sales):
+@pytest.fixture
+def grid_supply():
+    """The supply to the grid in two years.
+
+    In 2023, net generation is 1,200 MWh, imports are 50 MWh and direct use is 100 MWh,
+    so the supply to the grid is 1,150 MWh, and 30 MWh is exported. In 2024, the supply
+    is 600 MWh, with no trade or direct use.
+    """
+    return apply_dtypes(
+        pd.DataFrame(
+            {
+                "report_date": pd.to_datetime(["2023-01-01", "2024-01-01"]),
+                "net_generation_mwh": [1200.0, 600.0],
+                "international_imports_mwh": [50.0, 0.0],
+                "direct_use_mwh": [100.0, 0.0],
+                "grid_supply_mwh": [1150.0, 600.0],
+                "international_exports_mwh": [30.0, 0.0],
+            }
+        )
+    )
+
+
+def test_calculate_loss_ratios_matches_eia_definition(
+    operational_data, sales, grid_supply
+):
     """EIA's ratio should divide all reported losses by bundled and energy-only sales.
 
     This is how EIA calculates the national loss ratio that it applies to every state
@@ -58,7 +85,7 @@ def test_calculate_loss_ratios_matches_eia_definition(operational_data, sales):
     - Sales include EIA's adjustment records (utility 99999), but not delivery-only
       sales, which would count energy-only sales twice.
     """
-    result = grid_gross_loss.calculate_loss_ratios(operational_data, sales)
+    result = grid_gross_loss.calculate_loss_ratios(operational_data, sales, grid_supply)
     result_2023 = result[result["report_date"] == "2023-01-01"].iloc[0]
 
     # losses from all four records that reported them
@@ -68,29 +95,60 @@ def test_calculate_loss_ratios_matches_eia_definition(operational_data, sales):
     assert result_2023["eia_loss_ratio"] == pytest.approx(0.06)
 
 
-def test_calculate_loss_ratios_keeps_blank_losses_blank(operational_data, sales):
-    """A year in which no utility reports losses should have blank losses and ratio.
+def test_calculate_loss_ratios_keeps_blank_losses_blank(
+    operational_data, sales, grid_supply
+):
+    """A year in which no utility reports losses should have blank losses, ratio and
+    grid gross loss.
 
     Treating blank losses as zero would give a loss ratio of 0%, which would look like
     a real value.
     """
-    result = grid_gross_loss.calculate_loss_ratios(operational_data, sales)
+    result = grid_gross_loss.calculate_loss_ratios(operational_data, sales, grid_supply)
     result_2024 = result[result["report_date"] == "2024-01-01"].iloc[0]
 
     assert pd.isna(result_2024["total_energy_losses_mwh"])
     assert result_2024["sales_mwh"] == 500.0
     assert pd.isna(result_2024["eia_loss_ratio"])
+    assert pd.isna(result_2024["egrid_grid_gross_loss"])
 
 
-def test_calculate_loss_ratios_returns_one_row_per_year(operational_data, sales):
+def test_calculate_loss_ratios_calculates_egrid_grid_gross_loss(
+    operational_data, sales, grid_supply
+):
+    """eGRID's grid gross loss should divide reported losses by the supply to the grid,
+    and unaccounted electricity should be the rest of the supply after retail sales,
+    exports and losses.
+    """
+    result = grid_gross_loss.calculate_loss_ratios(operational_data, sales, grid_supply)
+    result_2023 = result[result["report_date"] == "2023-01-01"].iloc[0]
+
+    # losses / (net generation + imports - direct use)
+    assert result_2023["egrid_grid_gross_loss"] == pytest.approx(60.0 / 1150.0)
+    # supply - retail sales - exports - losses
+    assert result_2023["unaccounted_mwh"] == pytest.approx(
+        1150.0 - 1000.0 - 30.0 - 60.0
+    )
+
+
+def test_calculate_loss_ratios_returns_one_row_per_year(
+    operational_data, sales, grid_supply
+):
     """The result should have one row per year, with the expected columns."""
-    result = grid_gross_loss.calculate_loss_ratios(operational_data, sales)
+    result = grid_gross_loss.calculate_loss_ratios(operational_data, sales, grid_supply)
 
     assert list(result.columns) == [
         "report_date",
         "total_energy_losses_mwh",
         "sales_mwh",
         "eia_loss_ratio",
+        "net_generation_mwh",
+        "international_imports_mwh",
+        "direct_use_mwh",
+        "grid_supply_mwh",
+        "international_exports_mwh",
+        "unaccounted_mwh",
+        "egrid_grid_gross_loss",
     ]
     assert list(result["report_date"]) == list(
         pd.to_datetime(["2023-01-01", "2024-01-01"])
@@ -98,14 +156,14 @@ def test_calculate_loss_ratios_returns_one_row_per_year(operational_data, sales)
 
 
 def test_check_loss_ratios_are_plausible_warns_about_blank_ratio(
-    operational_data, sales, caplog
+    operational_data, sales, grid_supply, caplog
 ):
     """A blank ratio should be listed in a warning, so that a problem in the input data
     doesn't go unnoticed.
 
     In 2024 no utility reports losses, so the ratio is blank.
     """
-    result = grid_gross_loss.calculate_loss_ratios(operational_data, sales)
+    result = grid_gross_loss.calculate_loss_ratios(operational_data, sales, grid_supply)
 
     with caplog.at_level(logging.WARNING):
         grid_gross_loss.check_loss_ratios_are_plausible(result, ["eia_loss_ratio"])
@@ -160,3 +218,101 @@ def test_check_loss_ratios_are_plausible_accepts_bounds(caplog):
         grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["eia_loss_ratio"])
 
     assert "outside the range" not in caplog.text
+
+
+@pytest.fixture
+def generation_fuel():
+    """Monthly net generation by plant from PUDL in 2023: plant 1 generates 400 MWh in
+    January and 600 MWh in December, and plant 2 uses 10 MWh more than it generates
+    in June (for example, a battery).
+    """
+    return apply_dtypes(
+        pd.DataFrame(
+            {
+                "report_date": pd.to_datetime(
+                    ["2023-01-01", "2023-12-01", "2023-06-01"]
+                ),
+                "plant_id_eia": [1, 1, 2],
+                "net_generation_mwh": [400.0, 600.0, -10.0],
+            }
+        )
+    )
+
+
+@pytest.fixture
+def state_fuel_increments():
+    """EIA's state-level estimates of net generation in 2023 (plant 99999 in the raw
+    EIA-923): 50 MWh in TX, and a row without a state, which should be left out.
+    """
+    return apply_dtypes(
+        pd.DataFrame(
+            {
+                "report_date": [REPORT_DATE] * 2,
+                "state": ["TX", np.nan],
+                "net_generation_mwh": [50.0, 20.0],
+            }
+        )
+    )
+
+
+@pytest.fixture
+def source_and_disposition():
+    """Raw EIA-923 sources and dispositions of nonutility plants in 2023.
+
+    - Plant 10 generates 300 MWh and reports 500 MWh of direct use, which includes
+      purchased electricity, so only 300 MWh counts.
+    - Plant 11 generates 300 MWh and reports 100 MWh of direct use, which all counts.
+    - Plant 12 reports direct use but no gross generation, so it adds nothing.
+    - Plant 13 in Puerto Rico should be left out.
+    """
+    return apply_dtypes(
+        pd.DataFrame(
+            {
+                "report_date": [REPORT_DATE] * 4,
+                "plant_id_eia": [10, 11, 12, 13],
+                "state": ["OH", "OH", "OH", "PR"],
+                "gross_generation_mwh": [300.0, 300.0, np.nan, 100.0],
+                "direct_use_mwh": [500.0, 100.0, 20.0, 50.0],
+            }
+        )
+    )
+
+
+def test_calculate_grid_supply(
+    generation_fuel, state_fuel_increments, source_and_disposition
+):
+    """The supply to the grid should be net generation plus imports minus direct use,
+    calculated the same way as EIA's State Electricity Profiles.
+
+    - Net generation adds EIA's state-level estimate to the plants' monthly net
+      generation, summed over the year (400 + 600 − 10 + 50).
+    - Each plant's direct use is capped at its gross generation (300 + 100).
+    - Records without a state, or in Puerto Rico, are left out.
+    """
+    trade = apply_dtypes(
+        pd.DataFrame(
+            {
+                "report_date": [REPORT_DATE],
+                "international_exports_mwh": [30.0],
+                "international_imports_mwh": [70.0],
+            }
+        )
+    )
+    result = grid_gross_loss.calculate_grid_supply(
+        generation_fuel, state_fuel_increments, source_and_disposition, trade
+    ).iloc[0]
+
+    assert result["report_date"] == REPORT_DATE
+    assert result["net_generation_mwh"] == pytest.approx(1040.0)
+    assert result["direct_use_mwh"] == pytest.approx(400.0)
+    assert result["international_imports_mwh"] == pytest.approx(70.0)
+    assert result["international_exports_mwh"] == pytest.approx(30.0)
+    assert result["grid_supply_mwh"] == pytest.approx(1040.0 + 70.0 - 400.0)
+
+
+def test_calculate_national_grid_gross_loss_rejects_early_years():
+    """Years before 2016 should be rejected, because EIA's Electric Power Monthly only
+    has annual international trade totals from 2016.
+    """
+    with pytest.raises(UserWarning):
+        grid_gross_loss.calculate_national_grid_gross_loss(2015)
