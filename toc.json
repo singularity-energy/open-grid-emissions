@@ -149,6 +149,11 @@
           "type": "item",
           "title": "Aggregating plant data to balancing authority",
           "uri": "/docs/docs/Methodology/Data Aggregation/Aggregating Data to Balancing Authority.md"
+        },
+        {
+          "type": "item",
+          "title": "Assigning plants to interconnections",
+          "uri": "/docs/docs/Methodology/Data Aggregation/Assigning Plants to Interconnections.md"
         }
       ]
     },
