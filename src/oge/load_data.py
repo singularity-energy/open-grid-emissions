@@ -2165,6 +2165,19 @@ def load_ba_reference() -> pd.DataFrame:
     )
 
 
+def load_nerc_region_interconnection() -> pd.DataFrame:
+    """Loads the interconnection of each NERC region.
+
+    Returns:
+        pd.DataFrame: table with 'nerc_region', 'nerc_region_name' and
+            'interconnection' columns.
+    """
+    return pd.read_csv(
+        reference_table_folder("nerc_region_interconnection.csv"),
+        dtype=get_dtypes(),
+    )
+
+
 def load_diba_data(year: int) -> pd.DataFrame:
     """Loads information on the directly interconnected balancing authorities (DIBAs).
 
