@@ -171,6 +171,10 @@ def create_plant_attributes_table(
     # Rico
     plant_attributes = add_plant_nerc_region(plant_attributes, year)
 
+    # add the interconnection, checking the plant's BA and NERC region against each
+    # other
+    plant_attributes = add_plant_interconnection(plant_attributes)
+
     # add nameplate capacity
     plant_attributes = add_plant_nameplate_capacity(year, plant_attributes)
 
@@ -195,6 +199,7 @@ def create_plant_attributes_table(
         "ba_code",
         "ba_code_physical",
         "nerc_region",
+        "interconnection",
         "latitude",
         "longitude",
         "plant_operating_date",
@@ -853,6 +858,83 @@ def add_plant_nerc_region(df: pd.DataFrame, year: int) -> pd.DataFrame:
             f"{df['nerc_region'].isna().sum()} plants are missing a NERC region: "
             f"{df.loc[df['nerc_region'].isna(), 'plant_id_eia'].tolist()}"
         )
+    return df
+
+
+def add_plant_interconnection(df: pd.DataFrame) -> pd.DataFrame:
+    """Adds the interconnection of each plant, based on its BA and NERC region.
+
+    EIA does not report which interconnection a plant is in, but each BA and each NERC
+    region lies within a single interconnection, so the plant's interconnection can be
+    found from either one, and the two can be checked against each other. The
+    commercial BA ("ba_code") is used rather than the physical BA, because the physical
+    BA is inferred from the name of the plant's transmission owner, which places plants
+    of utilities that operate in more than one BA in the wrong one. However, the commercial
+    BA does reflect pseudoties, so eventually this may switch to use the physical BA.
+
+    Where the BA and NERC region are in different interconnections, which is usually a
+    reporting error in one of the two EIA-860 fields, the BA's interconnection is used,
+    since it is more often correct, and the plants are logged. Alaska, Hawaii and Puerto
+    Rico are each treated as a single interconnection, as in eGRID, although each
+    contains several separate grids. The NERC region's interconnection is only used for
+    plants whose BA spans more than one interconnection or has none, such as the
+    catch-all BAs of plants without a BA in Nebraska, South Dakota and Texas.
+
+    Args:
+        df (pd.DataFrame): table with 'plant_id_eia', 'ba_code' and 'nerc_region'
+            columns.
+
+    Returns:
+        pd.DataFrame: original data frame with an additional 'interconnection' column.
+    """
+    # load the interconnection of each BA and of each NERC region
+    ba_interconnection = load_data.load_ba_reference()[["ba_code", "interconnection"]]
+    nerc_region_interconnection = load_data.load_nerc_region_interconnection()[
+        ["nerc_region", "interconnection"]
+    ]
+
+    df = df.merge(
+        ba_interconnection.rename(columns={"interconnection": "interconnection_ba"}),
+        how="left",
+        on="ba_code",
+        validate="m:1",
+    )
+    df = df.merge(
+        nerc_region_interconnection.rename(
+            columns={"interconnection": "interconnection_nerc_region"}
+        ),
+        how="left",
+        on="nerc_region",
+        validate="m:1",
+    )
+
+    # use the BA's interconnection where it is known, and the NERC region's otherwise
+    df["interconnection"] = df["interconnection_ba"].fillna(
+        df["interconnection_nerc_region"]
+    )
+
+    # log the plants whose BA and NERC region are in different interconnections, so
+    # that the reporting error can be found
+    different = (
+        df["interconnection_ba"].notna()
+        & df["interconnection_nerc_region"].notna()
+        & (df["interconnection_ba"] != df["interconnection_nerc_region"])
+    )
+    if different.any():
+        logger.warning(
+            f"{different.sum()} plants are in a BA and NERC region of different "
+            "interconnections, so the BA's interconnection is used: "
+            f"{df.loc[different, 'plant_id_eia'].tolist()}"
+        )
+    missing = df["interconnection"].isna()
+    if missing.any():
+        logger.warning(
+            f"{missing.sum()} plants are missing an interconnection: "
+            f"{df.loc[missing, 'plant_id_eia'].tolist()}"
+        )
+
+    df = df.drop(columns=["interconnection_ba", "interconnection_nerc_region"])
+
     return df
 
 
