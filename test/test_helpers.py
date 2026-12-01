@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 import oge.helpers as helpers
+import oge.load_data as load_data
 from oge.filepaths import reference_table_folder
 
 
@@ -193,8 +194,13 @@ INTERCONNECTIONS = {
     "ercot",
     "quebec",
     "alaska",
-    "hawaii",
     "puerto_rico",
+    "oahu",
+    "maui",
+    "molokai",
+    "lanai",
+    "hawaii_island",
+    "kauai",
 }
 
 
@@ -278,3 +284,106 @@ def test_reference_table_interconnections(file_name):
         reference_table_folder(file_name), keep_default_na=False, na_values=[""]
     )
     assert set(table["interconnection"].dropna()) <= INTERCONNECTIONS
+
+
+@pytest.fixture
+def hawaii_plant_ba():
+    """Plants with the columns create_plant_ba_table has when Hawaii BAs are assigned.
+
+    - Plants 1–6 are on Oahu, Maui, Molokai, Lanai, Hawaii Island and Kauai. Plant 2
+      reports HECO, as some Maui plants do in EIA-860, and the others have no BA
+      (HIMS).
+    - Plant 7 has no coordinates and is in Honolulu County, which is only Oahu.
+    - Plant 8 has no coordinates and is in Maui County, which has three islands.
+    - Plant 9 is in Ohio and keeps its BA.
+    """
+    return pd.DataFrame(
+        {
+            "plant_id_eia": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+            "state": ["HI", "HI", "HI", "HI", "HI", "HI", "HI", "HI", "OH"],
+            "county": [
+                "Honolulu",
+                "Maui",
+                "Maui",
+                "Maui",
+                "Hawaii",
+                "Kauai",
+                "Honolulu",
+                "Maui",
+                "Franklin",
+            ],
+            "latitude": [21.3, 20.9, 21.1, 20.8, 19.7, 22.0, np.nan, np.nan, 40.0],
+            "longitude": [
+                -158.0,
+                -156.5,
+                -157.0,
+                -156.9,
+                -155.1,
+                -159.5,
+                np.nan,
+                np.nan,
+                -83.0,
+            ],
+            "ba_code": [
+                "HIMS",
+                "HECO",
+                "HIMS",
+                "HIMS",
+                "HIMS",
+                "HIMS",
+                "HIMS",
+                "HECO",
+                "PJM",
+            ],
+        }
+    ).assign(ba_code_physical=lambda df: df["ba_code"])
+
+
+def test_assign_hawaii_island_ba(hawaii_plant_ba, caplog):
+    """Each Hawaii plant should get the BA of the island its coordinates are on, for
+    both its commercial and physical BA, ignoring the BA reported in EIA-860.
+
+    - Plants without coordinates are placed by county where the county is a single
+      island, and otherwise assigned to HIMS and logged.
+    - Plants outside Hawaii are not changed.
+    """
+    result = helpers.assign_hawaii_island_ba(hawaii_plant_ba).set_index("plant_id_eia")
+    expected = {
+        1: "HECO",
+        2: "MECO",
+        3: "MECM",
+        4: "MECL",
+        5: "HELC",
+        6: "KIUC",
+        7: "HECO",
+        8: "HIMS",
+        9: "PJM",
+    }
+    assert result["ba_code"].to_dict() == expected
+    assert result["ba_code_physical"].to_dict() == expected
+    # the plant that can't be placed is logged
+    assert any("[8]" in r.getMessage() for r in caplog.records)
+
+
+def test_hawaii_island_bas_are_in_ba_reference():
+    """Every island BA should be in the BA reference table with the island's
+    interconnection, so Hawaii plants get an interconnection from their BA."""
+    islands = load_data.load_hawaii_island_ba()
+    ba_reference = load_data.load_ba_reference().set_index("ba_code")
+    assert set(islands["ba_code"]) <= set(ba_reference.index)
+    assert ba_reference.loc[islands["ba_code"], "interconnection"].notna().all()
+
+
+def test_hawaii_island_boxes_do_not_overlap():
+    """No two islands' bounding boxes should overlap, so each plant with coordinates
+    is placed on at most one island."""
+    islands = load_data.load_hawaii_island_ba()
+    pairs = islands.merge(islands, how="cross", suffixes=("_a", "_b"))
+    pairs = pairs[pairs["island_a"] < pairs["island_b"]]
+    overlap = (
+        (pairs["latitude_min_a"] <= pairs["latitude_max_b"])
+        & (pairs["latitude_min_b"] <= pairs["latitude_max_a"])
+        & (pairs["longitude_min_a"] <= pairs["longitude_max_b"])
+        & (pairs["longitude_min_b"] <= pairs["longitude_max_a"])
+    )
+    assert not overlap.any()
