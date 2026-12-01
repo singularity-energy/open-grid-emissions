@@ -173,7 +173,7 @@ def create_plant_attributes_table(
 
     # add the interconnection, checking the plant's BA and NERC region against each
     # other
-    plant_attributes = add_plant_interconnection(plant_attributes)
+    plant_attributes = add_plant_interconnection(plant_attributes, year)
 
     # add nameplate capacity
     plant_attributes = add_plant_nameplate_capacity(year, plant_attributes)
@@ -938,7 +938,7 @@ def add_plant_nerc_region(df: pd.DataFrame, year: int) -> pd.DataFrame:
     return df
 
 
-def add_plant_interconnection(df: pd.DataFrame) -> pd.DataFrame:
+def add_plant_interconnection(df: pd.DataFrame, year: int) -> pd.DataFrame:
     """Adds the interconnection of each plant, based on its BA and NERC region.
 
     EIA does not report which interconnection a plant is in, but each BA and each NERC
@@ -951,16 +951,21 @@ def add_plant_interconnection(df: pd.DataFrame) -> pd.DataFrame:
 
     Where the BA and NERC region are in different interconnections, which is usually a
     reporting error in one of the two EIA-860 fields, the BA's interconnection is used,
-    since it is more often correct, and the plants are logged. Each Hawaiian island's
-    grid is its own BA and interconnection (see `assign_hawaii_island_ba`). Alaska and
-    Puerto Rico are each treated as a single interconnection, as in eGRID, although
-    each contains several separate grids. The NERC region's interconnection is only
-    used for plants whose BA spans more than one interconnection or has none, such as
-    the catch-all BAs of plants without a BA in Nebraska, South Dakota and Texas.
+    since it is more often correct, and the plants are logged. The NERC region's
+    interconnection is only used for plants whose BA spans more than one interconnection
+    or has none, such as the catch-all BAs of plants without a BA in Nebraska, South
+    Dakota and Texas.
+
+    Each Hawaiian island's grid is its own BA and interconnection (see
+    `assign_hawaii_island_ba`). Most Alaska plants have no BA, so their interconnection
+    is found from their utility (see `assign_alaska_interconnection`), and plants on
+    Alaska's small isolated grids are left without one. Puerto Rico is treated as a
+    single interconnection.
 
     Args:
-        df (pd.DataFrame): table with 'plant_id_eia', 'ba_code' and 'nerc_region'
-            columns.
+        df (pd.DataFrame): table with 'plant_id_eia', 'state', 'ba_code' and
+            'nerc_region' columns.
+        year (int): a four-digit year.
 
     Returns:
         pd.DataFrame: original data frame with an additional 'interconnection' column.
@@ -1004,7 +1009,14 @@ def add_plant_interconnection(df: pd.DataFrame) -> pd.DataFrame:
             "interconnections, so the BA's interconnection is used: "
             f"{df.loc[different, 'plant_id_eia'].tolist()}"
         )
-    missing = df["interconnection"].isna()
+
+    # Alaska plants without a BA are in many separate grids, so find their
+    # interconnection from their utility
+    df = assign_alaska_interconnection(df, year)
+
+    # log plants without an interconnection, except in Alaska, where plants on the
+    # many small isolated grids are expected to have none
+    missing = df["interconnection"].isna() & (df["state"] != "AK").fillna(True)
     if missing.any():
         logger.warning(
             f"{missing.sum()} plants are missing an interconnection: "
@@ -1012,6 +1024,82 @@ def add_plant_interconnection(df: pd.DataFrame) -> pd.DataFrame:
         )
 
     df = df.drop(columns=["interconnection_ba", "interconnection_nerc_region"])
+
+    return df
+
+
+def assign_alaska_interconnection(df: pd.DataFrame, year: int) -> pd.DataFrame:
+    """Assigns Alaska plants without an interconnection the grid of their utility.
+
+    Alaska has two regional grids: the Railbelt, which runs from the Kenai Peninsula
+    through Anchorage to Fairbanks, and the Southeast Alaska Power Agency's grid, which
+    connects Ketchikan, Wrangell and Petersburg. Every other community, including
+    Juneau, has its own isolated grid. EIA only reports BAs for two Railbelt utilities,
+    Chugach Electric (CEA) and Anchorage Municipal Light and Power (AMPL), so the BA
+    can't place most Alaska plants. Instead, a plant's grid is found from the utility
+    that owns the transmission or distribution system it connects to, as reported in
+    EIA-860, or else from the plant's operator. Juneau, the largest isolated grid, is
+    its own interconnection. Plants on Alaska's other isolated grids are left without an
+    interconnection, since each is a separate system and grouping them together
+    wouldn't describe any real grid.
+
+    As with BA codes, missing utilities are filled from the plant's other EIA-860
+    records, and the utilities are taken from its most recent record up to the current
+    year. So a plant whose most recent utility is on an isolated grid is left without
+    an interconnection, even if earlier records name a utility on another grid.
+
+    Args:
+        df (pd.DataFrame): table with 'plant_id_eia', 'state' and 'interconnection'
+            columns.
+        year (int): a four-digit year.
+
+    Returns:
+        pd.DataFrame: original data frame with the interconnection of Alaska plants
+            filled in where it was missing.
+    """
+    utility_interconnection = load_data.load_alaska_utility_interconnection()
+    utility_interconnection = utility_interconnection.set_index("utility_name_eia")[
+        "interconnection"
+    ]
+    plant_utilities = load_data.load_pudl_table(
+        "out_eia__yearly_plants",
+        columns=[
+            "plant_id_eia",
+            "report_date",
+            "transmission_distribution_owner_name",
+            "utility_name_eia",
+        ],
+    )
+
+    # fill missing utilities from the plant's other years, as for BA codes. EIA-860
+    # didn't report transmission owners before 2007
+    plant_utilities = plant_utilities.sort_values(["plant_id_eia", "report_date"])
+    for col in ["transmission_distribution_owner_name", "utility_name_eia"]:
+        plant_utilities[col] = plant_utilities.groupby("plant_id_eia")[col].bfill()
+        plant_utilities[col] = plant_utilities.groupby("plant_id_eia")[col].ffill()
+
+    # keep the most recent record up to the current year
+    plant_utilities = plant_utilities[plant_utilities["report_date"].dt.year <= year]
+    plant_utilities = plant_utilities.drop_duplicates(
+        subset="plant_id_eia", keep="last"
+    )
+
+    # find the grid from the transmission owner, or else the operator. Utilities on
+    # isolated grids aren't in the table, so their plants have no interconnection
+    plant_utilities["interconnection"] = plant_utilities[
+        "transmission_distribution_owner_name"
+    ].map(utility_interconnection)
+    plant_utilities["interconnection"] = plant_utilities["interconnection"].fillna(
+        plant_utilities["utility_name_eia"].map(utility_interconnection)
+    )
+    plant_grid = plant_utilities.set_index("plant_id_eia")["interconnection"]
+
+    # some plants have no state, which can't be used to select rows
+    is_alaska = (df["state"] == "AK").fillna(False)
+    needs_grid = is_alaska & df["interconnection"].isna()
+    df.loc[needs_grid, "interconnection"] = df.loc[needs_grid, "plant_id_eia"].map(
+        plant_grid
+    )
 
     return df
 
