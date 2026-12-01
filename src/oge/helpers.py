@@ -709,9 +709,11 @@ def create_plant_ba_table(year: int) -> pd.DataFrame:
     plant_ba = plant_ba.merge(
         utilities_eia, how="left", on="utility_id_eia", validate="m:1"
     )
-    # merge plant state
+    # merge plant state, and the county and coordinates used to find the island of
+    # Hawaii plants
     plant_states = load_data.load_pudl_table(
-        "core_eia__entity_plants", columns=["plant_id_eia", "state"]
+        "core_eia__entity_plants",
+        columns=["plant_id_eia", "state", "county", "latitude", "longitude"],
     )
     plant_ba = plant_ba.merge(
         plant_states, how="outer", on="plant_id_eia", validate="m:1"
@@ -798,7 +800,82 @@ def create_plant_ba_table(year: int) -> pd.DataFrame:
         validate="m:1",
     )
     plant_ba.update({"ba_code_physical": plant_ba["ba_code_physical_map"]})
-    plant_ba.drop(columns="state")
+
+    # each Hawaiian island's grid is its own BA, so replace the BA of Hawaii plants
+    # with that of the island they are on
+    plant_ba = assign_hawaii_island_ba(plant_ba)
+
+    # drop the intermediate columns used to assign the BAs
+    plant_ba = plant_ba[["plant_id_eia", "ba_code", "ba_code_physical"]]
+
+    return plant_ba
+
+
+def assign_hawaii_island_ba(plant_ba: pd.DataFrame) -> pd.DataFrame:
+    """Assigns each Hawaii plant the BA of the island it is on.
+
+    The Hawaiian islands' grids are not connected to each other, so each is balanced
+    on its own. But EIA only reports one Hawaii BA, Hawaiian Electric (HECO), and only
+    for some plants on Oahu, Maui and Hawaii Island. So the commercial and physical BA
+    of every Hawaii plant are replaced with the BA of its island's grid, which is the
+    island's utility: Hawaiian Electric for Oahu (HECO), Maui Electric for Maui
+    (MECO), Molokai (MECM) and Lanai (MECL), Hawaii Electric Light for Hawaii Island
+    (HELC), and Kauai Island Utility Cooperative for Kauai (KIUC).
+
+    A plant's island is the one whose bounding box contains its coordinates. Plants
+    without coordinates are assigned from their county where the county is a single
+    island, and otherwise to the miscellaneous Hawaii BA (HIMS), which is logged.
+
+    Args:
+        plant_ba (pd.DataFrame): table with 'plant_id_eia', 'state', 'county',
+            'latitude', 'longitude', 'ba_code' and 'ba_code_physical' columns.
+
+    Returns:
+        pd.DataFrame: original data frame with the BA codes of Hawaii plants replaced.
+    """
+    islands = load_data.load_hawaii_island_ba()
+    # some plants have no state, which can't be used to select rows
+    is_hawaii = (plant_ba["state"] == "HI").fillna(False)
+    hawaii_plants = plant_ba.loc[
+        is_hawaii, ["plant_id_eia", "county", "latitude", "longitude"]
+    ]
+
+    # find the island whose bounding box contains each plant's coordinates
+    on_island = hawaii_plants.merge(islands, how="cross")
+    on_island = on_island[
+        on_island["latitude"].between(
+            on_island["latitude_min"], on_island["latitude_max"]
+        )
+        & on_island["longitude"].between(
+            on_island["longitude_min"], on_island["longitude_max"]
+        )
+    ]
+    on_two_islands = on_island["plant_id_eia"].duplicated()
+    if on_two_islands.any():
+        raise ValueError(
+            "Some Hawaii plants are in more than one island's bounding box: "
+            f"{on_island.loc[on_two_islands, 'plant_id_eia'].tolist()}"
+        )
+    island_ba = on_island.set_index("plant_id_eia")["ba_code"]
+
+    # for plants without an island, use the BA of their county where the county is a
+    # single island
+    single_island_counties = islands.groupby("county").filter(lambda g: len(g) == 1)
+    county_ba = single_island_counties.set_index("county")["ba_code"]
+    hawaii_ba = hawaii_plants["plant_id_eia"].map(island_ba)
+    hawaii_ba = hawaii_ba.fillna(hawaii_plants["county"].map(county_ba))
+
+    missing = hawaii_ba.isna()
+    if missing.any():
+        logger.warning(
+            f"{missing.sum()} Hawaii plants could not be placed on an island, so they "
+            "are assigned to HIMS: "
+            f"{hawaii_plants.loc[missing, 'plant_id_eia'].tolist()}"
+        )
+    hawaii_ba = hawaii_ba.fillna("HIMS")
+
+    plant_ba.loc[is_hawaii, "ba_code"] = hawaii_ba
+    plant_ba.loc[is_hawaii, "ba_code_physical"] = hawaii_ba
 
     return plant_ba
 
@@ -874,11 +951,12 @@ def add_plant_interconnection(df: pd.DataFrame) -> pd.DataFrame:
 
     Where the BA and NERC region are in different interconnections, which is usually a
     reporting error in one of the two EIA-860 fields, the BA's interconnection is used,
-    since it is more often correct, and the plants are logged. Alaska, Hawaii and Puerto
-    Rico are each treated as a single interconnection, as in eGRID, although each
-    contains several separate grids. The NERC region's interconnection is only used for
-    plants whose BA spans more than one interconnection or has none, such as the
-    catch-all BAs of plants without a BA in Nebraska, South Dakota and Texas.
+    since it is more often correct, and the plants are logged. Each Hawaiian island's
+    grid is its own BA and interconnection (see `assign_hawaii_island_ba`). Alaska and
+    Puerto Rico are each treated as a single interconnection, as in eGRID, although
+    each contains several separate grids. The NERC region's interconnection is only
+    used for plants whose BA spans more than one interconnection or has none, such as
+    the catch-all BAs of plants without a BA in Nebraska, South Dakota and Texas.
 
     Args:
         df (pd.DataFrame): table with 'plant_id_eia', 'ba_code' and 'nerc_region'

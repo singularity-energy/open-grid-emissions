@@ -2165,6 +2165,19 @@ def load_nerc_region_interconnection() -> pd.DataFrame:
     )
 
 
+def load_hawaii_island_ba() -> pd.DataFrame:
+    """Loads the BA of each Hawaiian island's grid, and the island's bounding box.
+
+    Returns:
+        pd.DataFrame: table with 'island', 'county', 'ba_code', 'latitude_min',
+            'latitude_max', 'longitude_min' and 'longitude_max' columns.
+    """
+    return pd.read_csv(
+        reference_table_folder("hawaii_island_ba.csv"),
+        dtype=get_dtypes(),
+    )
+
+
 def load_diba_data(year: int) -> pd.DataFrame:
     """Loads information on the directly interconnected balancing authorities (DIBAs).
 
