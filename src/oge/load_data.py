@@ -2165,6 +2165,18 @@ def load_nerc_region_interconnection() -> pd.DataFrame:
     )
 
 
+def load_alaska_utility_interconnection() -> pd.DataFrame:
+    """Loads the interconnection of each Alaska utility's grid.
+
+    Returns:
+        pd.DataFrame: table with 'utility_name_eia' and 'interconnection' columns.
+    """
+    return pd.read_csv(
+        reference_table_folder("alaska_utility_interconnection.csv"),
+        dtype=get_dtypes(),
+    )
+
+
 def load_hawaii_island_ba() -> pd.DataFrame:
     """Loads the BA of each Hawaiian island's grid, and the island's bounding box.
 

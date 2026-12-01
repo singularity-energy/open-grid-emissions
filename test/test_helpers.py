@@ -193,7 +193,9 @@ INTERCONNECTIONS = {
     "western",
     "ercot",
     "quebec",
-    "alaska",
+    "railbelt",
+    "southeast",
+    "juneau",
     "puerto_rico",
     "oahu",
     "maui",
@@ -205,25 +207,102 @@ INTERCONNECTIONS = {
 
 
 @pytest.fixture
-def plants_ba_nerc():
-    """Plants with each combination of BA and NERC region the interconnection can
-    come from, using the BA and NERC region codes in the reference tables.
+def plants_ba_nerc(monkeypatch):
+    """Plants with each combination of BA, NERC region and Alaska utility the
+    interconnection can come from, using the codes and names in the reference tables.
 
     - Plant 1 is in ERCOT and TRE, which agree.
     - Plant 2 is in MISO but reports WECC, which disagree.
     - Plant 3 is in CISO and has no NERC region.
     - Plant 4 is in NEMS, the BA of Nebraska plants without one, which spans two
       interconnections, so only its NERC region (MRO) is known.
-    - Plant 5 is in Alaska and plant 6 is in Puerto Rico.
+    - Plant 5 is in Alaska with no BA (AKMS), and connects to Juneau's utility.
+    - Plant 6 is in Puerto Rico.
     - Plant 7 has no BA ("NA") and no NERC region.
+    - Plant 8 is in Alaska in Chugach Electric's BA (CEA).
+    - Plant 9 is in Alaska and reports a transmission owner that isn't an Alaska
+      utility (as Sweetheart Lake does), so its operator's grid is used.
+    - Plant 10 is in Alaska and connects to SEAPA in 2023, but to Kodiak's isolated
+      grid in 2024 (as Unalakleet's records change from a Railbelt utility to its
+      own).
+    - Plant 11 is in Alaska and connects to Kodiak's isolated grid.
+    - Plant 12 is in Alaska and never reports a transmission owner, only an operator
+      on the Railbelt.
+    - Plant 13 is in Alaska and reports a Railbelt transmission owner in 2023 but
+      none in 2024, so 2023's is carried forward.
     """
-    return pd.DataFrame(
+    yearly_plants = pd.DataFrame(
         {
-            "plant_id_eia": [1, 2, 3, 4, 5, 6, 7],
-            "ba_code": ["ERCO", "MISO", "CISO", "NEMS", "AKMS", "PRMS", "NA"],
-            "nerc_region": ["TRE", "WECC", pd.NA, "MRO", "AK", "PR", pd.NA],
+            "plant_id_eia": [5, 8, 9, 10, 10, 11, 12, 13, 13],
+            "report_date": pd.to_datetime(
+                [
+                    "2024-01-01",
+                    "2024-01-01",
+                    "2024-01-01",
+                    "2023-01-01",
+                    "2024-01-01",
+                    "2024-01-01",
+                    "2024-01-01",
+                    "2023-01-01",
+                    "2024-01-01",
+                ]
+            ),
+            "transmission_distribution_owner_name": [
+                "Alaska Electric Light&Power Co",
+                "Chugach Electric Assn Inc",
+                "4-County Electric Power Assn",
+                "Southeast Alaska Power Agency",
+                "Kodiak Electric Assn Inc",
+                "Kodiak Electric Assn Inc",
+                pd.NA,
+                "Homer Electric Assn Inc",
+                pd.NA,
+            ],
+            "utility_name_eia": [
+                "Alaska Electric Light&Power Co",
+                "Chugach Electric Assn Inc",
+                "Juneau Hydropower, Inc",
+                "Ketchikan Public Utilities",
+                "Kodiak Electric Assn Inc",
+                "Kodiak Electric Assn Inc",
+                "Chugach Electric Assn Inc",
+                "Independent Power Producer",
+                "Independent Power Producer",
+            ],
         }
-    ).astype({"ba_code": "string", "nerc_region": "string"})
+    )
+    monkeypatch.setattr(
+        helpers.load_data,
+        "load_pudl_table",
+        lambda table, columns=None: yearly_plants,
+    )
+    plants = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+            "ba_code": [
+                "ERCO",
+                "MISO",
+                "CISO",
+                "NEMS",
+                "AKMS",
+                "PRMS",
+                "NA",
+                "CEA",
+                "AKMS",
+                "AKMS",
+                "AKMS",
+                "AKMS",
+                "AKMS",
+            ],
+            "nerc_region": ["TRE", "WECC", pd.NA, "MRO"]
+            + ["AK", "PR", pd.NA]
+            + ["AK"] * 6,
+        }
+    )
+    plants["state"] = ["TX", "IA", "CA", "NE", "AK", "PR", "OH"] + ["AK"] * 6
+    return plants.astype(
+        {"state": "string", "ba_code": "string", "nerc_region": "string"}
+    )
 
 
 def test_add_plant_interconnection_uses_ba_then_nerc_region(plants_ba_nerc):
@@ -233,7 +312,9 @@ def test_add_plant_interconnection_uses_ba_then_nerc_region(plants_ba_nerc):
     Where the BA and NERC region disagree, which is usually a reporting error in
     EIA-860, the BA is used because it is more often correct.
     """
-    result = helpers.add_plant_interconnection(plants_ba_nerc).set_index("plant_id_eia")
+    result = helpers.add_plant_interconnection(plants_ba_nerc, 2024).set_index(
+        "plant_id_eia"
+    )
     # the BA and NERC region agree
     assert result.loc[1, "interconnection"] == "ercot"
     # the BA is used over a conflicting NERC region
@@ -245,7 +326,12 @@ def test_add_plant_interconnection_uses_ba_then_nerc_region(plants_ba_nerc):
     # neither is known, so the interconnection is left blank
     assert pd.isna(result.loc[7, "interconnection"])
     # no helper columns are left behind
-    assert set(result.columns) == {"ba_code", "nerc_region", "interconnection"}
+    assert set(result.columns) == {
+        "state",
+        "ba_code",
+        "nerc_region",
+        "interconnection",
+    }
 
 
 def test_add_plant_interconnection_logs_conflicts(plants_ba_nerc, caplog):
@@ -255,7 +341,7 @@ def test_add_plant_interconnection_logs_conflicts(plants_ba_nerc, caplog):
     Only plant 2 (MISO but WECC) conflicts; plants with a blank BA or NERC
     interconnection are not counted as conflicts.
     """
-    helpers.add_plant_interconnection(plants_ba_nerc)
+    helpers.add_plant_interconnection(plants_ba_nerc, 2024)
     conflict_messages = [
         r.getMessage()
         for r in caplog.records
@@ -266,16 +352,61 @@ def test_add_plant_interconnection_logs_conflicts(plants_ba_nerc, caplog):
     assert "[2]" in conflict_messages[0]
 
 
-def test_add_plant_interconnection_outside_lower_48(plants_ba_nerc):
-    """Alaska and Puerto Rico plants should each be in a single interconnection
-    named after the state, as in eGRID."""
-    result = helpers.add_plant_interconnection(plants_ba_nerc).set_index("plant_id_eia")
-    assert result.loc[5, "interconnection"] == "alaska"
+def test_add_plant_interconnection_alaska(plants_ba_nerc):
+    """Alaska plants should be in the grid of their utility, since most have no BA.
+
+    - A plant in a Railbelt BA (CEA) gets the Railbelt from its BA.
+    - Otherwise the grid comes from the plant's transmission owner, or from its
+      operator if the transmission owner isn't a known Alaska utility.
+    - A plant on a small isolated grid, such as Kodiak's, has no interconnection,
+      since each isolated grid is a separate system.
+    - The most recent year's utility is used even if it's on an isolated grid,
+      rather than an earlier year's utility on another grid.
+    - Missing transmission owners are filled from the plant's other years, and plants
+      that never report one use their operator.
+    """
+    result = helpers.add_plant_interconnection(plants_ba_nerc, 2024).set_index(
+        "plant_id_eia"
+    )
+    assert result.loc[5, "interconnection"] == "juneau"
+    assert result.loc[8, "interconnection"] == "railbelt"
+    assert result.loc[9, "interconnection"] == "juneau"
+    assert pd.isna(result.loc[10, "interconnection"])
+    assert pd.isna(result.loc[11, "interconnection"])
+    assert result.loc[12, "interconnection"] == "railbelt"
+    assert result.loc[13, "interconnection"] == "railbelt"
+
+
+def test_add_plant_interconnection_logs_missing_outside_alaska(plants_ba_nerc, caplog):
+    """Plants without an interconnection should be logged, except in Alaska, where
+    plants on the many small isolated grids are expected to have none and would
+    otherwise be logged in every run."""
+    helpers.add_plant_interconnection(plants_ba_nerc, 2024)
+    missing_messages = [
+        r.getMessage()
+        for r in caplog.records
+        if "missing an interconnection" in r.getMessage()
+    ]
+    # only plant 7 (no BA or NERC region) is logged, not Alaska plant 11
+    assert len(missing_messages) == 1
+    assert missing_messages[0].endswith("[7]")
+
+
+def test_add_plant_interconnection_puerto_rico(plants_ba_nerc):
+    """Puerto Rico plants should be in a single interconnection, as in eGRID."""
+    result = helpers.add_plant_interconnection(plants_ba_nerc, 2024).set_index(
+        "plant_id_eia"
+    )
     assert result.loc[6, "interconnection"] == "puerto_rico"
 
 
 @pytest.mark.parametrize(
-    "file_name", ["ba_reference.csv", "nerc_region_interconnection.csv"]
+    "file_name",
+    [
+        "ba_reference.csv",
+        "nerc_region_interconnection.csv",
+        "alaska_utility_interconnection.csv",
+    ],
 )
 def test_reference_table_interconnections(file_name):
     """Interconnections in the reference tables should be one of the known names or

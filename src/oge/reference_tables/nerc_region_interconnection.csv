@@ -12,8 +12,8 @@ SERC,SERC Reliability Corporation,eastern
 SPP,Southwest Power Pool Regional Entity,eastern
 TRE,Texas Reliability Entity,ercot
 WECC,Western Electricity Coordinating Council,western
-ASCC,Alaska Systems Coordinating Council,alaska
+ASCC,Alaska Systems Coordinating Council,
 HICC,Hawaii Coordinating Council,
-AK,Alaska,alaska
+AK,Alaska,
 HI,Hawaii,
 PR,Puerto Rico,puerto_rico
