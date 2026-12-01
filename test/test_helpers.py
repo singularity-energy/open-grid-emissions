@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 import oge.helpers as helpers
+from oge.filepaths import reference_table_folder
 
 
 def test_flag_missing_hg():
@@ -184,3 +185,96 @@ def test_add_plant_nerc_region_outside_nerc_regions(
     )
     assert result.loc[4, "nerc_region"] == alaska_region
     assert result.loc[5, "nerc_region"] == "PR"
+
+
+INTERCONNECTIONS = {
+    "eastern",
+    "western",
+    "ercot",
+    "quebec",
+    "alaska",
+    "hawaii",
+    "puerto_rico",
+}
+
+
+@pytest.fixture
+def plants_ba_nerc():
+    """Plants with each combination of BA and NERC region the interconnection can
+    come from, using the BA and NERC region codes in the reference tables.
+
+    - Plant 1 is in ERCOT and TRE, which agree.
+    - Plant 2 is in MISO but reports WECC, which disagree.
+    - Plant 3 is in CISO and has no NERC region.
+    - Plant 4 is in NEMS, the BA of Nebraska plants without one, which spans two
+      interconnections, so only its NERC region (MRO) is known.
+    - Plant 5 is in Alaska and plant 6 is in Puerto Rico.
+    - Plant 7 has no BA ("NA") and no NERC region.
+    """
+    return pd.DataFrame(
+        {
+            "plant_id_eia": [1, 2, 3, 4, 5, 6, 7],
+            "ba_code": ["ERCO", "MISO", "CISO", "NEMS", "AKMS", "PRMS", "NA"],
+            "nerc_region": ["TRE", "WECC", pd.NA, "MRO", "AK", "PR", pd.NA],
+        }
+    ).astype({"ba_code": "string", "nerc_region": "string"})
+
+
+def test_add_plant_interconnection_uses_ba_then_nerc_region(plants_ba_nerc):
+    """Each plant's interconnection should come from its BA, or from its NERC region
+    where the BA's is unknown.
+
+    Where the BA and NERC region disagree, which is usually a reporting error in
+    EIA-860, the BA is used because it is more often correct.
+    """
+    result = helpers.add_plant_interconnection(plants_ba_nerc).set_index("plant_id_eia")
+    # the BA and NERC region agree
+    assert result.loc[1, "interconnection"] == "ercot"
+    # the BA is used over a conflicting NERC region
+    assert result.loc[2, "interconnection"] == "eastern"
+    # only the BA is known
+    assert result.loc[3, "interconnection"] == "western"
+    # only the NERC region is known
+    assert result.loc[4, "interconnection"] == "eastern"
+    # neither is known, so the interconnection is left blank
+    assert pd.isna(result.loc[7, "interconnection"])
+    # no helper columns are left behind
+    assert set(result.columns) == {"ba_code", "nerc_region", "interconnection"}
+
+
+def test_add_plant_interconnection_logs_conflicts(plants_ba_nerc, caplog):
+    """Plants whose BA and NERC region are in different interconnections should be
+    logged, since the log is the only place these likely reporting errors show up.
+
+    Only plant 2 (MISO but WECC) conflicts; plants with a blank BA or NERC
+    interconnection are not counted as conflicts.
+    """
+    helpers.add_plant_interconnection(plants_ba_nerc)
+    conflict_messages = [
+        r.getMessage()
+        for r in caplog.records
+        if "different interconnections" in r.getMessage()
+    ]
+    assert len(conflict_messages) == 1
+    assert conflict_messages[0].startswith("1 plants")
+    assert "[2]" in conflict_messages[0]
+
+
+def test_add_plant_interconnection_outside_lower_48(plants_ba_nerc):
+    """Alaska and Puerto Rico plants should each be in a single interconnection
+    named after the state, as in eGRID."""
+    result = helpers.add_plant_interconnection(plants_ba_nerc).set_index("plant_id_eia")
+    assert result.loc[5, "interconnection"] == "alaska"
+    assert result.loc[6, "interconnection"] == "puerto_rico"
+
+
+@pytest.mark.parametrize(
+    "file_name", ["ba_reference.csv", "nerc_region_interconnection.csv"]
+)
+def test_reference_table_interconnections(file_name):
+    """Interconnections in the reference tables should be one of the known names or
+    blank, so a misspelled name can't create a new interconnection."""
+    table = pd.read_csv(
+        reference_table_folder(file_name), keep_default_na=False, na_values=[""]
+    )
+    assert set(table["interconnection"].dropna()) <= INTERCONNECTIONS
