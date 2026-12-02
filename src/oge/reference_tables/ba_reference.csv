@@ -130,96 +130,94 @@ LGEE,Louisville Gas and Electric Company and Kentucky Utilities Company,,ETC/GMT
 MCLN,NRG South Central Generating LLC,,,,Yes,eastern,1/1/2004,7/1/2006,,,,FERC,129
 MDU,Montana-Dakota Utilities Co.,,,,Yes,eastern,1/1/2004,,,,,FERC,130
 MEC,MidAmerican Energy Company,,,,Yes,eastern,1/1/2004,,,,,FERC,131
-MECL,Maui Electric Company - Lanai,,US/Hawaii,US/Hawaii,Yes,lanai,,,,,,OGE,132
-MECM,Maui Electric Company - Molokai,,US/Hawaii,US/Hawaii,Yes,molokai,,,,,,OGE,133
-MECO,Maui Electric Company - Maui,,US/Hawaii,US/Hawaii,Yes,maui,,,,,,OGE,134
-MECS,Michigan Electric Coordinated System,,,,Yes,eastern,1/1/2004,,,,,FERC,135
-MGE,Madison Gas and Electric Company,,,,Yes,eastern,1/1/2004,,,,,FERC,136
-MHEB,Manitoba Hydro,,Canada/Central,Canada/Central,No,eastern,1/1/2004,,"MHEB, Transmission Services",,,EIA & FERC,137
-MISO,"Midcontinent Independent System Operator, Inc.",rto,ETC/GMT+5,US/Central,Yes,eastern,1/1/2004,,Midwest ISO,,,EIA & FERC,138
-MIUP,Wisconsin Energy Corporation,,,,Yes,eastern,4/1/2014,,,,,FERC,139
-MOWR,Westar Energy - MoPEP Cities,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,140
-MP,"Minnesota Power, Inc.",,,,Yes,eastern,1/1/2004,,,,,FERC,141
-MPS,Aquila Networks - Missouri Public Service,,,,Yes,eastern,1/1/2004,10/1/2015,,,,FERC,142
-MPW,Muscatine Power and Water,,,,Yes,eastern,1/1/2004,,,,,FERC,143
-NBPC,New Brunswick Power Corporation,,,,No,eastern,1/1/2004,12/31/2008,,,,FERC,144
-NBSO,New Brunswick System Operator,,Canada/Atlantic,Canada/Atlantic,No,eastern,7/1/2008,,,,,EIA & FERC,145
-NEVP,Nevada Power Company,,US/Pacific,US/Pacific,Yes,western,1/1/2004,,,,,EIA & FERC,146
-NHC1,New Horizons Electric Cooperative,,,,Yes,eastern,1/1/2004,,,,,FERC,147
-NIPS,Northern Indiana Public Service Company,,,,Yes,eastern,1/1/2004,,,,,FERC,148
-NLR,"Louisiana Generating, LLC - North Little Rock",,,,Yes,eastern,1/1/2010,,,,,FERC,149
-NLSO,Newfoundland and Labrador Hydro,,,,No,,7/1/2017,,,,,FERC,150
-NPPD,Nebraska Public Power District,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,151
-NSB,Utilities Commission of New Smyrna Beach,limited_generation,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,1/8/2020,"Utilities Commission, City of New Smyrna Beach",,,EIA & FERC,152
-NSP,Northern States Power Company,,,,Yes,eastern,1/1/2004,,,,,FERC,153
-NSSO,Nova Scotia Power System Operator,,,,No,eastern,7/1/2013,,,,,FERC,154
-NWMT,NorthWestern Corporation,,US/Mountain,US/Mountain,Yes,western,1/1/2004,,NorthWestern Energy,,,EIA & FERC,155
-NYIS,New York Independent System Operator,rto,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,,,,EIA & FERC,156
-OKGE,Oklahoma Gas and Electric,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,157
-OMLP,Constellation Energy Control and Dispatch - Osceola Municipal Light an,,,,Yes,eastern,10/1/2009,4/1/2015,,,,FERC,158
-ONT,Ontario - Independent Electricity System Operator,,,,No,eastern,3/2/2006,,,,,FERC,159
-OPPD,OPPD CA/TP,,,,Yes,eastern,1/1/2004,7/1/2016,,,,FERC,160
-OTP,Otter Tail Power Company,,,,Yes,eastern,1/1/2004,,,,,FERC,161
-OVEC,Ohio Valley Electric Corporation,,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,12/1/2018,,,,EIA & FERC,162
-PACE,PacifiCorp East,,US/Mountain,US/Mountain,Yes,western,1/1/2004,,PacifiCorp-East,,,EIA & FERC,163
-PACW,PacifiCorp West,,US/Pacific,US/Pacific,Yes,western,1/1/2004,,PacifiCorp-West,,,EIA & FERC,164
-PGE,Portland General Electric Company,,US/Pacific,US/Pacific,Yes,western,1/1/2004,,Portland General Electric,,,EIA & FERC,165
-PJM,"PJM Interconnection, LLC",rto,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,PJM Interconnection,,,EIA & FERC,166
-PLUM,Constellation Energy Control and Dispatch - Plum Point,,,,Yes,eastern,4/1/2009,4/1/2015,,,,FERC,167
-PNM,Public Service Company of New Mexico,,US/Arizona,US/Mountain,Yes,western,1/1/2004,,,,,EIA & FERC,168
-PSCO,Public Service Company of Colorado,,US/Mountain,US/Mountain,Yes,western,1/1/2004,,,,,EIA & FERC,169
-PSEI,"Puget Sound Energy, Inc.",,US/Pacific,US/Pacific,Yes,western,1/1/2004,,Puget Sound Energy Transmission,,,EIA & FERC,170
-PUPP,Constellation Energy Control and Dispatch - Arkansas,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,171
-RC,Reedy Creek Improvement District,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,172
-SC,South Carolina Public Service Authority,,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,Santee Cooper,,,EIA & FERC,173
-SCEG,"Dominion Energy South Carolina, Inc.",,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,South Carolina Electric & Gas Company,,,EIA & FERC,174
-SCL,Seattle City Light,,US/Pacific,US/Pacific,Yes,western,1/1/2004,,,,,EIA & FERC,175
-SEC,Seminole Electric Cooperative,,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,,,,EIA & FERC,176
-SECI,Sunflower Electric Power Corporation,,,,Yes,eastern,1/1/2004,,,,,FERC,177
-SEHA,Southeastern Power Administration - Hartwell,,,,Yes,eastern,1/1/2004,,,,,FERC,178
-SEPA,Southeastern Power Administration,generation_only,US/Central,US/Eastern,Yes,eastern,,,,,,EIA,179
-SERU,Southeastern Power Administration - Russell,,,,Yes,eastern,1/1/2004,,,,,FERC,180
-SETH,Southeastern Power Administration - Thurmond,,,,Yes,eastern,1/1/2004,,,,,FERC,181
-SIGE,Southern Indiana Gas & Electric Co.,,,,Yes,eastern,1/1/2004,,,,,FERC,182
-SIKE,Sikeston Board Of Municipal Utilities,generation_only,US/Central,US/Central,Yes,eastern,6/1/2025,,"City of Sikeston, Board of Municipal Utilities",1/1/2025,,EIA & FERC,183
-SIPC,Southern Illinois Power Cooperative,,,,Yes,eastern,1/1/2004,,,,,FERC,184
-SME,South Mississippi Electric Power Association,,,,Yes,eastern,1/1/2004,,,,,FERC,185
-SMEE,South Mississippi Electric Power Association,,,,Yes,eastern,1/1/2004,,,,,FERC,186
-SMP,Southern Minnesota Municipal Power Agency,,,,Yes,eastern,1/1/2004,,,,,FERC,187
-SMUD,Sacramento Municipal Utility District,,,,Yes,western,1/1/2004,4/1/2015,,,,FERC,188
-SOCO,"Southern Company Services, Inc. - Trans",,US/Central,US/Central,Yes,eastern,1/1/2004,,"Southern Company Services, Inc.",,,EIA & FERC,189
-SPA,Southwestern Power Administration,power_marketing_administration,US/Central,US/Central,Yes,eastern,1/1/2004,,,,,EIA & FERC,190
-SPC,Saskatchewan Power Corporation,,Canada/Central,Canada/Central,No,eastern,1/1/2004,,SaskPower Grid Control Centre,,,EIA & FERC,191
-SPPC,Sierra Pacific Power Co. - Transmission,,,,Yes,western,1/1/2004,4/1/2015,,,,FERC,192
-SPRM,City Utilities of Springfield,,,,Yes,eastern,7/1/2013,10/1/2015,,,,FERC,193
-SPS,Southwestern Public Service Company,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,194
-SRP,Salt River Project Agricultural Improvement and Power District,,US/Arizona,US/Arizona,Yes,western,1/1/2004,,Salt River Project,,,EIA & FERC,195
-SWPP,Southwest Power Pool,rto,US/Central,US/Central,Yes,eastern,1/1/2004,,,,,EIA & FERC,196
-SWPW,Southwest Power Pool West Balancing Authority Area,,US/Central,US/Central,Yes,western,4/1/2026,,Southwest Power Pool,1/1/2025,,EIA & FERC,197
-TAL,City of Tallahassee,,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,,,,EIA & FERC,198
-TEC,Tampa Electric Company,,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,,,,EIA & FERC,199
-TEPC,Tucson Electric Power,,US/Arizona,US/Arizona,Yes,western,1/1/2004,,Tucson Electric Power Company,,,EIA & FERC,200
-TEST,North American Electric Reliability Council,,,,Yes,,1/1/2004,12/31/2007,,,,FERC,201
-TIDC,Turlock Irrigation District,,US/Pacific,US/Pacific,Yes,western,1/1/2004,,,,,EIA & FERC,202
-TLKN,TRANSLink Management Company,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,203
-TPWR,"City of Tacoma, Department of Public Utilities, Light Division",,US/Pacific,US/Pacific,Yes,western,1/1/2004,,Tacoma Power,,,EIA & FERC,204
-TVA,Tennessee Valley Authority,,US/Central,US/Central,Yes,eastern,1/1/2004,,Tennessee Valley Authority ESO,,,EIA & FERC,205
-UPPC,Upper Peninsula Power Co.,,,,Yes,eastern,1/1/2004,,,,,FERC,206
-VAP,Dominion Virginia Power,,,,Yes,eastern,1/1/2004,7/1/2006,,,,FERC,207
-WACM,Western Area Power Administration - Rocky Mountain Region,power_marketing_administration,US/Arizona,US/Mountain,Yes,western,1/1/2004,4/1/2026,Western Area Power Administration - Colorado-Missouri,,,EIA & FERC,208
-WALC,Western Area Power Administration - Desert Southwest Region,power_marketing_administration,US/Arizona,US/Arizona,Yes,western,1/1/2004,,Western Area Power Administration - Lower Colorado,,,EIA & FERC,209
-WAUE,Western Area Power Administration - Upper Great Plains East,power_marketing_administration,US/Mountain,US/Mountain,Yes,eastern,1/1/2004,10/1/2015,,,7/1/2016,EIA & FERC,210
-WAUW,Western Area Power Administration - Upper Great Plains West,power_marketing_administration,US/Mountain,US/Mountain,Yes,western,1/1/2004,4/1/2026,,,,EIA & FERC,211
-WEC,Wisconsin Energy Corporation,,,,Yes,eastern,1/1/2004,,,,,FERC,212
-WFEC,Western Farmers Electric Cooperative,,,,Yes,eastern,1/1/2004,,,,,FERC,213
-WMU,"Louisiana Generating, LLC - City of West Memphis",,,,Yes,eastern,4/1/2010,,,,,FERC,214
-WMUC,"Constellation Energy Control and Dispatch - West Memphis, Arkansas",,,,Yes,eastern,1/1/2005,4/1/2015,,,,FERC,215
-WPEC,Aquila Networks - West Plains Dispatch,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,216
-WPEK,Aquila Networks - Kansas,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,217
-WPS,Wisconsin Public Service Corporation,,,,Yes,eastern,1/1/2004,,,,,FERC,218
-WR,Western Resources dba Westar Energy,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,219
-WWA,"NaturEner Wind Watch, LLC",generation_only,US/Mountain,US/Mountain,Yes,western,7/1/2013,10/1/2025,"CECD, LLC",,,EIA & FERC,220
-YAD,"Alcoa Power Generating, Inc. - Yadkin Division",generation_only,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,"Yadkin, Inc.",,,EIA & FERC,221
+MECO,Maui Electric Company,,US/Hawaii,US/Hawaii,Yes,maui,,,,,,OGE,132
+MECS,Michigan Electric Coordinated System,,,,Yes,eastern,1/1/2004,,,,,FERC,133
+MGE,Madison Gas and Electric Company,,,,Yes,eastern,1/1/2004,,,,,FERC,134
+MHEB,Manitoba Hydro,,Canada/Central,Canada/Central,No,eastern,1/1/2004,,"MHEB, Transmission Services",,,EIA & FERC,135
+MISO,"Midcontinent Independent System Operator, Inc.",rto,ETC/GMT+5,US/Central,Yes,eastern,1/1/2004,,Midwest ISO,,,EIA & FERC,136
+MIUP,Wisconsin Energy Corporation,,,,Yes,eastern,4/1/2014,,,,,FERC,137
+MOWR,Westar Energy - MoPEP Cities,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,138
+MP,"Minnesota Power, Inc.",,,,Yes,eastern,1/1/2004,,,,,FERC,139
+MPS,Aquila Networks - Missouri Public Service,,,,Yes,eastern,1/1/2004,10/1/2015,,,,FERC,140
+MPW,Muscatine Power and Water,,,,Yes,eastern,1/1/2004,,,,,FERC,141
+NBPC,New Brunswick Power Corporation,,,,No,eastern,1/1/2004,12/31/2008,,,,FERC,142
+NBSO,New Brunswick System Operator,,Canada/Atlantic,Canada/Atlantic,No,eastern,7/1/2008,,,,,EIA & FERC,143
+NEVP,Nevada Power Company,,US/Pacific,US/Pacific,Yes,western,1/1/2004,,,,,EIA & FERC,144
+NHC1,New Horizons Electric Cooperative,,,,Yes,eastern,1/1/2004,,,,,FERC,145
+NIPS,Northern Indiana Public Service Company,,,,Yes,eastern,1/1/2004,,,,,FERC,146
+NLR,"Louisiana Generating, LLC - North Little Rock",,,,Yes,eastern,1/1/2010,,,,,FERC,147
+NLSO,Newfoundland and Labrador Hydro,,,,No,,7/1/2017,,,,,FERC,148
+NPPD,Nebraska Public Power District,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,149
+NSB,Utilities Commission of New Smyrna Beach,limited_generation,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,1/8/2020,"Utilities Commission, City of New Smyrna Beach",,,EIA & FERC,150
+NSP,Northern States Power Company,,,,Yes,eastern,1/1/2004,,,,,FERC,151
+NSSO,Nova Scotia Power System Operator,,,,No,eastern,7/1/2013,,,,,FERC,152
+NWMT,NorthWestern Corporation,,US/Mountain,US/Mountain,Yes,western,1/1/2004,,NorthWestern Energy,,,EIA & FERC,153
+NYIS,New York Independent System Operator,rto,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,,,,EIA & FERC,154
+OKGE,Oklahoma Gas and Electric,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,155
+OMLP,Constellation Energy Control and Dispatch - Osceola Municipal Light an,,,,Yes,eastern,10/1/2009,4/1/2015,,,,FERC,156
+ONT,Ontario - Independent Electricity System Operator,,,,No,eastern,3/2/2006,,,,,FERC,157
+OPPD,OPPD CA/TP,,,,Yes,eastern,1/1/2004,7/1/2016,,,,FERC,158
+OTP,Otter Tail Power Company,,,,Yes,eastern,1/1/2004,,,,,FERC,159
+OVEC,Ohio Valley Electric Corporation,,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,12/1/2018,,,,EIA & FERC,160
+PACE,PacifiCorp East,,US/Mountain,US/Mountain,Yes,western,1/1/2004,,PacifiCorp-East,,,EIA & FERC,161
+PACW,PacifiCorp West,,US/Pacific,US/Pacific,Yes,western,1/1/2004,,PacifiCorp-West,,,EIA & FERC,162
+PGE,Portland General Electric Company,,US/Pacific,US/Pacific,Yes,western,1/1/2004,,Portland General Electric,,,EIA & FERC,163
+PJM,"PJM Interconnection, LLC",rto,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,PJM Interconnection,,,EIA & FERC,164
+PLUM,Constellation Energy Control and Dispatch - Plum Point,,,,Yes,eastern,4/1/2009,4/1/2015,,,,FERC,165
+PNM,Public Service Company of New Mexico,,US/Arizona,US/Mountain,Yes,western,1/1/2004,,,,,EIA & FERC,166
+PSCO,Public Service Company of Colorado,,US/Mountain,US/Mountain,Yes,western,1/1/2004,,,,,EIA & FERC,167
+PSEI,"Puget Sound Energy, Inc.",,US/Pacific,US/Pacific,Yes,western,1/1/2004,,Puget Sound Energy Transmission,,,EIA & FERC,168
+PUPP,Constellation Energy Control and Dispatch - Arkansas,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,169
+RC,Reedy Creek Improvement District,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,170
+SC,South Carolina Public Service Authority,,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,Santee Cooper,,,EIA & FERC,171
+SCEG,"Dominion Energy South Carolina, Inc.",,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,South Carolina Electric & Gas Company,,,EIA & FERC,172
+SCL,Seattle City Light,,US/Pacific,US/Pacific,Yes,western,1/1/2004,,,,,EIA & FERC,173
+SEC,Seminole Electric Cooperative,,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,,,,EIA & FERC,174
+SECI,Sunflower Electric Power Corporation,,,,Yes,eastern,1/1/2004,,,,,FERC,175
+SEHA,Southeastern Power Administration - Hartwell,,,,Yes,eastern,1/1/2004,,,,,FERC,176
+SEPA,Southeastern Power Administration,generation_only,US/Central,US/Eastern,Yes,eastern,,,,,,EIA,177
+SERU,Southeastern Power Administration - Russell,,,,Yes,eastern,1/1/2004,,,,,FERC,178
+SETH,Southeastern Power Administration - Thurmond,,,,Yes,eastern,1/1/2004,,,,,FERC,179
+SIGE,Southern Indiana Gas & Electric Co.,,,,Yes,eastern,1/1/2004,,,,,FERC,180
+SIKE,Sikeston Board Of Municipal Utilities,generation_only,US/Central,US/Central,Yes,eastern,6/1/2025,,"City of Sikeston, Board of Municipal Utilities",1/1/2025,,EIA & FERC,181
+SIPC,Southern Illinois Power Cooperative,,,,Yes,eastern,1/1/2004,,,,,FERC,182
+SME,South Mississippi Electric Power Association,,,,Yes,eastern,1/1/2004,,,,,FERC,183
+SMEE,South Mississippi Electric Power Association,,,,Yes,eastern,1/1/2004,,,,,FERC,184
+SMP,Southern Minnesota Municipal Power Agency,,,,Yes,eastern,1/1/2004,,,,,FERC,185
+SMUD,Sacramento Municipal Utility District,,,,Yes,western,1/1/2004,4/1/2015,,,,FERC,186
+SOCO,"Southern Company Services, Inc. - Trans",,US/Central,US/Central,Yes,eastern,1/1/2004,,"Southern Company Services, Inc.",,,EIA & FERC,187
+SPA,Southwestern Power Administration,power_marketing_administration,US/Central,US/Central,Yes,eastern,1/1/2004,,,,,EIA & FERC,188
+SPC,Saskatchewan Power Corporation,,Canada/Central,Canada/Central,No,eastern,1/1/2004,,SaskPower Grid Control Centre,,,EIA & FERC,189
+SPPC,Sierra Pacific Power Co. - Transmission,,,,Yes,western,1/1/2004,4/1/2015,,,,FERC,190
+SPRM,City Utilities of Springfield,,,,Yes,eastern,7/1/2013,10/1/2015,,,,FERC,191
+SPS,Southwestern Public Service Company,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,192
+SRP,Salt River Project Agricultural Improvement and Power District,,US/Arizona,US/Arizona,Yes,western,1/1/2004,,Salt River Project,,,EIA & FERC,193
+SWPP,Southwest Power Pool,rto,US/Central,US/Central,Yes,eastern,1/1/2004,,,,,EIA & FERC,194
+SWPW,Southwest Power Pool West Balancing Authority Area,,US/Central,US/Central,Yes,western,4/1/2026,,Southwest Power Pool,1/1/2025,,EIA & FERC,195
+TAL,City of Tallahassee,,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,,,,EIA & FERC,196
+TEC,Tampa Electric Company,,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,,,,EIA & FERC,197
+TEPC,Tucson Electric Power,,US/Arizona,US/Arizona,Yes,western,1/1/2004,,Tucson Electric Power Company,,,EIA & FERC,198
+TEST,North American Electric Reliability Council,,,,Yes,,1/1/2004,12/31/2007,,,,FERC,199
+TIDC,Turlock Irrigation District,,US/Pacific,US/Pacific,Yes,western,1/1/2004,,,,,EIA & FERC,200
+TLKN,TRANSLink Management Company,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,201
+TPWR,"City of Tacoma, Department of Public Utilities, Light Division",,US/Pacific,US/Pacific,Yes,western,1/1/2004,,Tacoma Power,,,EIA & FERC,202
+TVA,Tennessee Valley Authority,,US/Central,US/Central,Yes,eastern,1/1/2004,,Tennessee Valley Authority ESO,,,EIA & FERC,203
+UPPC,Upper Peninsula Power Co.,,,,Yes,eastern,1/1/2004,,,,,FERC,204
+VAP,Dominion Virginia Power,,,,Yes,eastern,1/1/2004,7/1/2006,,,,FERC,205
+WACM,Western Area Power Administration - Rocky Mountain Region,power_marketing_administration,US/Arizona,US/Mountain,Yes,western,1/1/2004,4/1/2026,Western Area Power Administration - Colorado-Missouri,,,EIA & FERC,206
+WALC,Western Area Power Administration - Desert Southwest Region,power_marketing_administration,US/Arizona,US/Arizona,Yes,western,1/1/2004,,Western Area Power Administration - Lower Colorado,,,EIA & FERC,207
+WAUE,Western Area Power Administration - Upper Great Plains East,power_marketing_administration,US/Mountain,US/Mountain,Yes,eastern,1/1/2004,10/1/2015,,,7/1/2016,EIA & FERC,208
+WAUW,Western Area Power Administration - Upper Great Plains West,power_marketing_administration,US/Mountain,US/Mountain,Yes,western,1/1/2004,4/1/2026,,,,EIA & FERC,209
+WEC,Wisconsin Energy Corporation,,,,Yes,eastern,1/1/2004,,,,,FERC,210
+WFEC,Western Farmers Electric Cooperative,,,,Yes,eastern,1/1/2004,,,,,FERC,211
+WMU,"Louisiana Generating, LLC - City of West Memphis",,,,Yes,eastern,4/1/2010,,,,,FERC,212
+WMUC,"Constellation Energy Control and Dispatch - West Memphis, Arkansas",,,,Yes,eastern,1/1/2005,4/1/2015,,,,FERC,213
+WPEC,Aquila Networks - West Plains Dispatch,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,214
+WPEK,Aquila Networks - Kansas,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,215
+WPS,Wisconsin Public Service Corporation,,,,Yes,eastern,1/1/2004,,,,,FERC,216
+WR,Western Resources dba Westar Energy,,,,Yes,eastern,1/1/2004,4/1/2015,,,,FERC,217
+WWA,"NaturEner Wind Watch, LLC",generation_only,US/Mountain,US/Mountain,Yes,western,7/1/2013,10/1/2025,"CECD, LLC",,,EIA & FERC,218
+YAD,"Alcoa Power Generating, Inc. - Yadkin Division",generation_only,US/Eastern,US/Eastern,Yes,eastern,1/1/2004,,"Yadkin, Inc.",,,EIA & FERC,219
 AKMS,No Balancing Authority - Alaska,miscellaneous,US/Alaska,US/Alaska,Yes,,,,,,,,902
 AZMS,No Balancing Authority - Arizona,miscellaneous,US/Arizona,US/Arizona,Yes,western,,,,,,,904
 CAMS,No Balancing Authority - California,miscellaneous,US/Pacific,US/Pacific,Yes,western,,,,,,,906
