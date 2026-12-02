@@ -819,12 +819,14 @@ def assign_hawaii_island_ba(plant_ba: pd.DataFrame) -> pd.DataFrame:
     for some plants on Oahu, Maui and Hawaii Island. So the commercial and physical BA
     of every Hawaii plant are replaced with the BA of its island's grid, which is the
     island's utility: Hawaiian Electric for Oahu (HECO), Maui Electric for Maui
-    (MECO), Molokai (MECM) and Lanai (MECL), Hawaii Electric Light for Hawaii Island
-    (HELC), and Kauai Island Utility Cooperative for Kauai (KIUC).
+    (MECO), Hawaii Electric Light for Hawaii Island (HELC), and Kauai Island Utility
+    Cooperative for Kauai (KIUC). Molokai and Lanai each have their own small grid,
+    but, like Alaska's small isolated grids, they don't get their own BA, so their
+    plants are assigned to the miscellaneous Hawaii BA (HIMS).
 
     A plant's island is the one whose bounding box contains its coordinates. Plants
     without coordinates are assigned from their county where the county is a single
-    island, and otherwise to the miscellaneous Hawaii BA (HIMS), which is logged.
+    island, and otherwise to HIMS, which is logged.
 
     Args:
         plant_ba (pd.DataFrame): table with 'plant_id_eia', 'state', 'county',
@@ -956,11 +958,11 @@ def add_plant_interconnection(df: pd.DataFrame, year: int) -> pd.DataFrame:
     or has none, such as the catch-all BAs of plants without a BA in Nebraska, South
     Dakota and Texas.
 
-    Each Hawaiian island's grid is its own BA and interconnection (see
-    `assign_hawaii_island_ba`). Most Alaska plants have no BA, so their interconnection
-    is found from their utility (see `assign_alaska_interconnection`), and plants on
-    Alaska's small isolated grids are left without one. Puerto Rico is treated as a
-    single interconnection.
+    The grids of Hawaii's four main islands are each their own BA and interconnection
+    (see `assign_hawaii_island_ba`). Most Alaska plants have no BA, so their
+    interconnection is found from their utility (see `assign_alaska_interconnection`).
+    Plants on the small isolated grids of Alaska, Molokai and Lanai are left without an
+    interconnection. Puerto Rico is treated as a single interconnection.
 
     Args:
         df (pd.DataFrame): table with 'plant_id_eia', 'state', 'ba_code' and
@@ -1014,9 +1016,9 @@ def add_plant_interconnection(df: pd.DataFrame, year: int) -> pd.DataFrame:
     # interconnection from their utility
     df = assign_alaska_interconnection(df, year)
 
-    # log plants without an interconnection, except in Alaska, where plants on the
-    # many small isolated grids are expected to have none
-    missing = df["interconnection"].isna() & (df["state"] != "AK").fillna(True)
+    # log plants without an interconnection, except in Alaska and Hawaii, where plants
+    # on small isolated grids are expected to have none
+    missing = df["interconnection"].isna() & ~df["state"].isin(["AK", "HI"])
     if missing.any():
         logger.warning(
             f"{missing.sum()} plants are missing an interconnection: "

@@ -26,14 +26,14 @@ Canadian BAs are also mapped to their interconnection, including Hydro-Québec, 
 
 ### Hawaii
 
-The Hawaiian islands' grids are not connected to each other, so each island's grid is its own interconnection, named after the island: `oahu`, `maui`, `molokai`, `lanai`, `hawaii_island`, and `kauai`. Since EIA only reports one BA in Hawaii, OGE assigns each Hawaii plant to a BA for its island's grid, and the interconnection follows from the BA (see [Hawaii](Aggregating%20Data%20to%20Balancing%20Authority.md#hawaii) in the BA documentation).
+The Hawaiian islands' grids are not connected to each other, so the grid of each of the four main islands is its own interconnection, named after the island: `oahu`, `maui`, `hawaii_island`, and `kauai`. Since EIA only reports one BA in Hawaii, OGE assigns each Hawaii plant to a BA for its island's grid, and the interconnection follows from the BA (see [Hawaii](Aggregating%20Data%20to%20Balancing%20Authority.md#hawaii) in the BA documentation). Molokai and Lanai each have their own small grid, similar in size to Alaska's small isolated grids, so, like those, their plants are not assigned an interconnection.
 
 ### Alaska
 
 Alaska has two regional grids, plus many small grids that serve a single community or a few nearby ones:
 
 - **The Railbelt** (`railbelt`), which runs from the Kenai Peninsula through Anchorage and the Matanuska-Susitna valley to Fairbanks, and serves about three-quarters of Alaskans.
-- **The Southeast Alaska Power Agency's grid** (`southeast`), which connects Ketchikan, Wrangell, and Petersburg.
+- **The Southeast Alaska Power Agency's grid** (`southeast_alaska`), which connects Ketchikan, Wrangell, and Petersburg.
 - **Juneau's grid** (`juneau`), which is isolated, but serves more people than the Southeast Alaska Power Agency's grid and is assigned its own interconnection.
 
 Plants on Alaska's other isolated grids, such as those of Kodiak, Sitka, Bethel, Nome, and dozens of villages, are not assigned an interconnection. Each of these grids is a separate system, so grouping them into a single interconnection wouldn't describe any real grid, while giving each its own interconnection would create many interconnections with only a few small plants. In 2024, 98 plants (542 MW) are on these grids, compared with 29 plants (2,144 MW) on the Railbelt, 8 (254 MW) in Juneau, and 9 (114 MW) on the Southeast Alaska Power Agency's grid.

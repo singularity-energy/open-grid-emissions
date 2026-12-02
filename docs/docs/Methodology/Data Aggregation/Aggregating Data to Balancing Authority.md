@@ -25,14 +25,13 @@ Island | BA code | Utility
 ---|---|---
 Oahu | HECO | Hawaiian Electric Company
 Maui | MECO | Maui Electric Company
-Molokai | MECM | Maui Electric Company
-Lanai | MECL | Maui Electric Company
 Hawaii Island | HELC | Hawaii Electric Light Company
 Kauai | KIUC | Kauai Island Utility Cooperative
+Molokai and Lanai | HIMS | Maui Electric Company
 
-Maui Electric serves three islands, each with its own grid, so it is split into three BAs. Niihau and Kahoolawe have no electric utility service.
+Maui Electric also serves Molokai and Lanai, each of which has its own grid. These grids are small (in 2024, one plant with 17 MW on Molokai and two plants with 12 MW on Lanai), similar to Alaska's small isolated grids, which also don't have their own BA. So their plants are assigned to the miscellaneous Hawaii BA (HIMS). Niihau and Kahoolawe have no electric utility service.
 
-Each plant is placed on the island whose bounding box, in [this table](https://github.com/singularity-energy/open-grid-emissions/blob/main/src/oge/reference_tables/hawaii_island_ba.csv), contains its coordinates. Plants without coordinates are placed by county where the county is a single island (Honolulu County is Oahu, Hawaii County is Hawaii Island, and Kauai County is Kauai). Maui County includes Maui, Molokai, and Lanai, so Maui County plants without coordinates can't be placed and are assigned to HIMS.
+Each plant is placed on the island whose bounding box, in [this table](https://github.com/singularity-energy/open-grid-emissions/blob/main/src/oge/reference_tables/hawaii_island_ba.csv), contains its coordinates. Plants without coordinates are placed by county where the county is a single island (Honolulu County is Oahu, Hawaii County is Hawaii Island, and Kauai County is Kauai). Maui County includes Maui, Molokai, and Lanai, so Maui County plants without coordinates can't be placed and are also assigned to HIMS.
 
 ## Commercial vs physical balancing authorities
 
