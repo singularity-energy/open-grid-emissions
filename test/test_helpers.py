@@ -194,13 +194,11 @@ INTERCONNECTIONS = {
     "ercot",
     "quebec",
     "railbelt",
-    "southeast",
+    "southeast_alaska",
     "juneau",
     "puerto_rico",
     "oahu",
     "maui",
-    "molokai",
-    "lanai",
     "hawaii_island",
     "kauai",
 }
@@ -230,6 +228,8 @@ def plants_ba_nerc(monkeypatch):
       on the Railbelt.
     - Plant 13 is in Alaska and reports a Railbelt transmission owner in 2023 but
       none in 2024, so 2023's is carried forward.
+    - Plant 14 is on Molokai, whose small grid is in the miscellaneous Hawaii BA
+      (HIMS).
     """
     yearly_plants = pd.DataFrame(
         {
@@ -278,7 +278,7 @@ def plants_ba_nerc(monkeypatch):
     )
     plants = pd.DataFrame(
         {
-            "plant_id_eia": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+            "plant_id_eia": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
             "ba_code": [
                 "ERCO",
                 "MISO",
@@ -293,13 +293,15 @@ def plants_ba_nerc(monkeypatch):
                 "AKMS",
                 "AKMS",
                 "AKMS",
+                "HIMS",
             ],
             "nerc_region": ["TRE", "WECC", pd.NA, "MRO"]
             + ["AK", "PR", pd.NA]
-            + ["AK"] * 6,
+            + ["AK"] * 6
+            + ["HI"],
         }
     )
-    plants["state"] = ["TX", "IA", "CA", "NE", "AK", "PR", "OH"] + ["AK"] * 6
+    plants["state"] = ["TX", "IA", "CA", "NE", "AK", "PR", "OH"] + ["AK"] * 6 + ["HI"]
     return plants.astype(
         {"state": "string", "ba_code": "string", "nerc_region": "string"}
     )
@@ -377,9 +379,11 @@ def test_add_plant_interconnection_alaska(plants_ba_nerc):
     assert result.loc[13, "interconnection"] == "railbelt"
 
 
-def test_add_plant_interconnection_logs_missing_outside_alaska(plants_ba_nerc, caplog):
-    """Plants without an interconnection should be logged, except in Alaska, where
-    plants on the many small isolated grids are expected to have none and would
+def test_add_plant_interconnection_logs_missing_outside_alaska_and_hawaii(
+    plants_ba_nerc, caplog
+):
+    """Plants without an interconnection should be logged, except in Alaska and
+    Hawaii, where plants on small isolated grids are expected to have none and would
     otherwise be logged in every run."""
     helpers.add_plant_interconnection(plants_ba_nerc, 2024)
     missing_messages = [
@@ -387,7 +391,8 @@ def test_add_plant_interconnection_logs_missing_outside_alaska(plants_ba_nerc, c
         for r in caplog.records
         if "missing an interconnection" in r.getMessage()
     ]
-    # only plant 7 (no BA or NERC region) is logged, not Alaska plant 11
+    # only plant 7 (no BA or NERC region) is logged, not Alaska plant 11 or Molokai
+    # plant 14
     assert len(missing_messages) == 1
     assert missing_messages[0].endswith("[7]")
 
@@ -423,7 +428,7 @@ def hawaii_plant_ba():
 
     - Plants 1–6 are on Oahu, Maui, Molokai, Lanai, Hawaii Island and Kauai. Plant 2
       reports HECO, as some Maui plants do in EIA-860, and the others have no BA
-      (HIMS).
+      (HIMS). Plants 1 and 6 report HIMS but are on islands with their own BA.
     - Plant 7 has no coordinates and is in Honolulu County, which is only Oahu.
     - Plant 8 has no coordinates and is in Maui County, which has three islands.
     - Plant 9 is in Ohio and keeps its BA.
@@ -474,6 +479,8 @@ def test_assign_hawaii_island_ba(hawaii_plant_ba, caplog):
     """Each Hawaii plant should get the BA of the island its coordinates are on, for
     both its commercial and physical BA, ignoring the BA reported in EIA-860.
 
+    - Plants on Molokai and Lanai, whose small grids don't have their own BA, are
+      assigned to HIMS without being logged.
     - Plants without coordinates are placed by county where the county is a single
       island, and otherwise assigned to HIMS and logged.
     - Plants outside Hawaii are not changed.
@@ -482,8 +489,8 @@ def test_assign_hawaii_island_ba(hawaii_plant_ba, caplog):
     expected = {
         1: "HECO",
         2: "MECO",
-        3: "MECM",
-        4: "MECL",
+        3: "HIMS",
+        4: "HIMS",
         5: "HELC",
         6: "KIUC",
         7: "HECO",
@@ -492,17 +499,25 @@ def test_assign_hawaii_island_ba(hawaii_plant_ba, caplog):
     }
     assert result["ba_code"].to_dict() == expected
     assert result["ba_code_physical"].to_dict() == expected
-    # the plant that can't be placed is logged
-    assert any("[8]" in r.getMessage() for r in caplog.records)
+    # only the plant that can't be placed is logged
+    placement_messages = [
+        r.getMessage()
+        for r in caplog.records
+        if "could not be placed" in r.getMessage()
+    ]
+    assert len(placement_messages) == 1
+    assert placement_messages[0].endswith("[8]")
 
 
 def test_hawaii_island_bas_are_in_ba_reference():
-    """Every island BA should be in the BA reference table with the island's
+    """Every island BA should be in the BA reference table, and every island BA
+    except the miscellaneous one (HIMS, for Molokai and Lanai) should have the island's
     interconnection, so Hawaii plants get an interconnection from their BA."""
     islands = load_data.load_hawaii_island_ba()
     ba_reference = load_data.load_ba_reference().set_index("ba_code")
     assert set(islands["ba_code"]) <= set(ba_reference.index)
-    assert ba_reference.loc[islands["ba_code"], "interconnection"].notna().all()
+    island_bas = islands.loc[islands["ba_code"] != "HIMS", "ba_code"]
+    assert ba_reference.loc[island_bas, "interconnection"].notna().all()
 
 
 def test_hawaii_island_boxes_do_not_overlap():
