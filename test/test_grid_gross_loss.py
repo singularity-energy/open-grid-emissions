@@ -440,6 +440,7 @@ def grid_supply(
     net_generation_mwh=9000.0,
     international_imports_mwh=200.0,
     direct_use_mwh=100.0,
+    self_supplied_direct_use_mwh=60.0,
     international_exports_mwh=100.0,
 ):
     """Builds the grid supply table that `calculate_loss_ratios` expects.
@@ -447,12 +448,14 @@ def grid_supply(
     Args:
         net_generation_mwh (float, optional): net generation in the year.
         international_imports_mwh (float, optional): imports in the year.
-        direct_use_mwh (float, optional): direct use in the year.
+        direct_use_mwh (float, optional): direct use in the year, as EIA calculates it.
+        self_supplied_direct_use_mwh (float, optional): the part of direct use that
+            plants generated themselves.
         international_exports_mwh (float, optional): exports in the year.
 
     Returns:
-        pd.DataFrame: one row for 2023, with the supply to the grid calculated from the
-            other values.
+        pd.DataFrame: one row for 2023, with the supply to the grid and the adjusted
+            supply to the grid calculated from the other values.
     """
     return apply_dtypes(
         pd.DataFrame(
@@ -461,8 +464,14 @@ def grid_supply(
                 "net_generation_mwh": [net_generation_mwh],
                 "international_imports_mwh": [international_imports_mwh],
                 "direct_use_mwh": [direct_use_mwh],
+                "self_supplied_direct_use_mwh": [self_supplied_direct_use_mwh],
                 "grid_supply_mwh": [
                     net_generation_mwh + international_imports_mwh - direct_use_mwh
+                ],
+                "adjusted_grid_supply_mwh": [
+                    net_generation_mwh
+                    + international_imports_mwh
+                    - self_supplied_direct_use_mwh
                 ],
                 "international_exports_mwh": [international_exports_mwh],
             }
@@ -509,20 +518,27 @@ def state_fuel_increments():
 def source_and_disposition():
     """Raw EIA-923 sources and dispositions of nonutility plants in 2023.
 
-    - Plant 10 generates 300 MWh and reports 500 MWh of direct use, which includes
-      purchased electricity, so only 300 MWh counts.
-    - Plant 11 generates 300 MWh and reports 100 MWh of direct use, which all counts.
+    - Plant 10, an industrial plant, generates 300 MWh, buys 250 MWh from the grid and
+      reports 500 MWh of direct use, which includes the purchased electricity. EIA's
+      direct use counts 300 MWh (capped at gross generation), and self-supplied direct
+      use counts the 250 MWh it didn't buy.
+    - Plant 11 generates 300 MWh and reports 100 MWh of direct use and no incoming
+      electricity, so all of it counts in both.
     - Plant 12 reports direct use but no gross generation, so it adds nothing.
     - Plant 13 in Puerto Rico should be left out.
+    - Plant 14, a battery, discharges 90 MWh and reports its 100 MWh of charging as
+      both incoming electricity and direct use. EIA's direct use counts 90 MWh, but
+      none of it is self-supplied.
     """
     return apply_dtypes(
         pd.DataFrame(
             {
-                "report_date": [REPORT_DATE] * 4,
-                "plant_id_eia": [10, 11, 12, 13],
-                "state": ["OH", "OH", "OH", "PR"],
-                "gross_generation_mwh": [300.0, 300.0, np.nan, 100.0],
-                "direct_use_mwh": [500.0, 100.0, 20.0, 50.0],
+                "report_date": [REPORT_DATE] * 5,
+                "plant_id_eia": [10, 11, 12, 13, 14],
+                "state": ["OH", "OH", "OH", "PR", "CA"],
+                "gross_generation_mwh": [300.0, 300.0, np.nan, 100.0, 90.0],
+                "incoming_electricity_mwh": [250.0, np.nan, 0.0, 0.0, 100.0],
+                "direct_use_mwh": [500.0, 100.0, 20.0, 50.0, 100.0],
             }
         )
     )
@@ -536,7 +552,11 @@ def test_calculate_grid_supply(
 
     - Net generation adds EIA's state-level estimate to the plants' monthly net
       generation, summed over the year (400 + 600 − 10 + 50).
-    - Each plant's direct use is capped at its gross generation (300 + 100).
+    - EIA's direct use caps each plant's direct use at its gross generation (300 +
+      100 + 90).
+    - Self-supplied direct use also leaves out the electricity each plant bought from
+      the grid (250 + 100 + 0), so the battery's charging isn't subtracted twice. The
+      adjusted supply to the grid subtracts it instead of EIA's direct use.
     - Records without a state, or in Puerto Rico, are left out.
     """
     trade = apply_dtypes(
@@ -554,10 +574,14 @@ def test_calculate_grid_supply(
 
     assert result["report_date"] == REPORT_DATE
     assert result["net_generation_mwh"] == pytest.approx(1040.0)
-    assert result["direct_use_mwh"] == pytest.approx(400.0)
+    assert result["direct_use_mwh"] == pytest.approx(490.0)
+    assert result["self_supplied_direct_use_mwh"] == pytest.approx(350.0)
     assert result["international_imports_mwh"] == pytest.approx(70.0)
     assert result["international_exports_mwh"] == pytest.approx(30.0)
-    assert result["grid_supply_mwh"] == pytest.approx(1040.0 + 70.0 - 400.0)
+    # the supply to the grid uses EIA's direct use
+    assert result["grid_supply_mwh"] == pytest.approx(1040.0 + 70.0 - 490.0)
+    # the adjusted supply to the grid uses self-supplied direct use
+    assert result["adjusted_grid_supply_mwh"] == pytest.approx(1040.0 + 70.0 - 350.0)
 
 
 def test_calculate_loss_ratios(sales, short_form, operational_data, customer_sited):
@@ -579,7 +603,8 @@ def test_calculate_loss_ratios(sales, short_form, operational_data, customer_sit
       generation (9,000) plus imports (200) minus direct use (100). The rest of the
       supply after retail sales, exports (100) and losses is unaccounted.
     - Grid gross loss divides the adjusted losses by the energy entering the grid: the
-      supply to the grid minus customer-sited sales (300), which is the delivered
+      adjusted supply to the grid (net generation plus imports, minus self-supplied
+      direct use of 60) minus customer-sited sales (300), which is the delivered
       energy, exports, adjusted losses and adjusted unaccounted electricity.
     """
     utility_losses = combine(sales, short_form, operational_data, customer_sited)
@@ -608,13 +633,15 @@ def test_calculate_loss_ratios(sales, short_form, operational_data, customer_sit
         8080.0 - 500.0 - 100.0 - 300.0 + 10.0 + 20.0
     )
     assert result["loss_ratio"] == pytest.approx(700.0 / 7210.0)
-    # adjusted unaccounted is the supply, minus customer-sited sales, delivered energy,
-    # exports and adjusted losses
+    # adjusted unaccounted is the adjusted supply, minus customer-sited sales,
+    # delivered energy, exports and adjusted losses
     assert result["adjusted_unaccounted_mwh"] == pytest.approx(
-        9100.0 - 300.0 - 7210.0 - 100.0 - 700.0
+        9000.0 + 200.0 - 60.0 - 300.0 - 7210.0 - 100.0 - 700.0
     )
-    # grid gross loss is losses / (supply - customer-sited sales)
-    assert result["grid_gross_loss"] == pytest.approx(700.0 / (9100.0 - 300.0))
+    # grid gross loss is losses / (adjusted supply - customer-sited sales)
+    assert result["grid_gross_loss"] == pytest.approx(
+        700.0 / (9000.0 + 200.0 - 60.0 - 300.0)
+    )
 
 
 def test_calculate_loss_ratios_without_short_form_utilities(
