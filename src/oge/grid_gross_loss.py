@@ -82,8 +82,9 @@ def calculate_national_grid_gross_loss(year: int) -> pd.DataFrame:
     - `grid_gross_loss`: the share of electricity entering the grid that is lost before
       it reaches an end user. It uses the same losses as `loss_ratio`, and divides them
       by the energy entering the grid: delivered energy, international exports, losses
-      and unaccounted electricity, which is the supply to the grid minus
-      customer-sited sales.
+      and unaccounted electricity, which is net generation plus international imports,
+      minus self-supplied direct use (not counting electricity that plants bought from
+      the grid) and customer-sited sales.
 
     The calculation is only supported from 2016, the first year of annual
     international trade totals (from Form EIA-111) in EIA's Electric Power Monthly.
@@ -640,6 +641,14 @@ def calculate_grid_supply(
       processes as direct use, including purchased electricity, so each plant's direct
       use is capped at its gross generation.
 
+    It also calculates self-supplied direct use, which OGE uses for grid gross loss:
+    each plant's reported direct use minus the electricity it bought from the grid
+    (incoming electricity), capped at its gross generation. This is the part of direct
+    use the plant generated itself. It is smaller than EIA's direct use for plants that
+    buy electricity, and for batteries that report their charging energy as both
+    incoming electricity and direct use. The adjusted supply to the grid subtracts
+    self-supplied direct use instead of EIA's direct use.
+
     Puerto Rico and the other territories are left out, since the EIA-861 tables only
     include the 50 states and DC. Plants without a state in the sources and
     dispositions file (mostly in Puerto Rico) are also left out, as EIA does.
@@ -657,8 +666,9 @@ def calculate_grid_supply(
 
     Returns:
         pd.DataFrame: one row per `report_date` with `net_generation_mwh`,
-            `international_imports_mwh`, `direct_use_mwh`, `grid_supply_mwh` and
-            `international_exports_mwh`.
+            `international_imports_mwh`, `direct_use_mwh`,
+            `self_supplied_direct_use_mwh`, `grid_supply_mwh`,
+            `adjusted_grid_supply_mwh` and `international_exports_mwh`.
     """
     # keep the 50 states and DC. The sources and dispositions file leaves the state
     # blank for some plants (25 of the 33 in 2024 are in Puerto Rico), which EIA leaves
@@ -676,12 +686,26 @@ def calculate_grid_supply(
     # reported direct use includes purchased electricity, so only count up to the
     # plant's gross generation, as EIA does. A plant with blank direct use or gross
     # generation adds nothing to the total.
+    gross_generation = source_and_disposition["gross_generation_mwh"].clip(lower=0)
+    reported_direct_use = source_and_disposition["direct_use_mwh"]
     source_and_disposition["direct_use_mwh"] = np.minimum(
-        source_and_disposition["direct_use_mwh"],
-        source_and_disposition["gross_generation_mwh"].clip(lower=0),
+        reported_direct_use, gross_generation
+    )
+    # the self-supplied part of direct use also leaves out the electricity the plant
+    # bought from the grid. Without this, a battery that reports its charging energy as
+    # both incoming electricity and direct use would have it subtracted twice, since
+    # its net generation already nets out charging. A blank means the plant reported no
+    # incoming electricity, so it bought none.
+    purchased_electricity = source_and_disposition["incoming_electricity_mwh"].fillna(
+        0.0
+    )
+    source_and_disposition["self_supplied_direct_use_mwh"] = np.minimum(
+        (reported_direct_use - purchased_electricity).clip(lower=0), gross_generation
     )
     direct_use = (
-        source_and_disposition.groupby("report_date", dropna=False)[["direct_use_mwh"]]
+        source_and_disposition.groupby("report_date", dropna=False)[
+            ["direct_use_mwh", "self_supplied_direct_use_mwh"]
+        ]
         .sum(min_count=1)
         .reset_index()
     )
@@ -717,6 +741,12 @@ def calculate_grid_supply(
         + grid_supply["international_imports_mwh"]
         - grid_supply["direct_use_mwh"]
     )
+    # OGE's supply only subtracts the direct use that plants generated themselves
+    grid_supply["adjusted_grid_supply_mwh"] = (
+        grid_supply["net_generation_mwh"]
+        + grid_supply["international_imports_mwh"]
+        - grid_supply["self_supplied_direct_use_mwh"]
+    )
 
     grid_supply = grid_supply[
         [
@@ -724,7 +754,9 @@ def calculate_grid_supply(
             "net_generation_mwh",
             "international_imports_mwh",
             "direct_use_mwh",
+            "self_supplied_direct_use_mwh",
             "grid_supply_mwh",
+            "adjusted_grid_supply_mwh",
             "international_exports_mwh",
         ]
     ]
@@ -756,9 +788,12 @@ def calculate_loss_ratios(
     - `grid_gross_loss` divides the same losses by the energy entering the grid: the
       delivered energy in the adjusted ratio's denominator, international exports,
       the losses, and the rest of the supply to the grid, which isn't accounted for by
-      any of these (`adjusted_unaccounted_mwh`). Customer-sited sales are in net
-      generation but never enter the grid, so they're left out of the supply. This
-      makes the denominator equal to the supply to the grid minus customer-sited sales.
+      any of these (`adjusted_unaccounted_mwh`). It starts from the adjusted supply to
+      the grid, which subtracts only self-supplied direct use, rather than EIA's direct
+      use, which includes some electricity that plants bought from the grid.
+      Customer-sited sales are in net generation but never enter the grid, so they're
+      left out of the supply. This makes the denominator equal to the adjusted supply
+      to the grid minus customer-sited sales.
 
     Args:
         utility_losses (pd.DataFrame): output of `combine_sales_and_losses`.
@@ -769,8 +804,9 @@ def calculate_loss_ratios(
         pd.DataFrame: one row per `report_date` with the columns
             `total_energy_losses_mwh`, `sales_mwh`, `eia_loss_ratio`,
             `net_generation_mwh`, `international_imports_mwh`, `direct_use_mwh`,
-            `grid_supply_mwh`, `international_exports_mwh`, `unaccounted_mwh`,
-            `egrid_grid_gross_loss`,
+            `self_supplied_direct_use_mwh`, `grid_supply_mwh`,
+            `adjusted_grid_supply_mwh`, `international_exports_mwh`,
+            `unaccounted_mwh`, `egrid_grid_gross_loss`,
             `short_form_sales_mwh`, `short_form_losses_mwh`,
             `short_form_sales_without_loss_rate_mwh`, `behind_the_meter_sales_mwh`,
             `customer_sited_sales_mwh`, `furnished_without_charge_mwh`,
@@ -857,11 +893,11 @@ def calculate_loss_ratios(
     totals["loss_ratio"] = (
         totals["adjusted_losses_mwh"] / totals["delivered_energy_mwh"]
     )
-    # the rest of the supply to the grid isn't delivered, exported or lost (as far as
-    # utilities report). Customer-sited sales are in net generation, but they never
-    # enter the grid, so they're left out of the supply.
+    # the rest of the adjusted supply to the grid isn't delivered, exported or lost (as
+    # far as utilities report). Customer-sited sales are in net generation, but they
+    # never enter the grid, so they're left out of the supply.
     totals["adjusted_unaccounted_mwh"] = (
-        totals["grid_supply_mwh"]
+        totals["adjusted_grid_supply_mwh"]
         - totals["customer_sited_sales_mwh"]
         - totals["delivered_energy_mwh"]
         - totals["international_exports_mwh"]
@@ -885,7 +921,9 @@ def calculate_loss_ratios(
         "net_generation_mwh",
         "international_imports_mwh",
         "direct_use_mwh",
+        "self_supplied_direct_use_mwh",
         "grid_supply_mwh",
+        "adjusted_grid_supply_mwh",
         "international_exports_mwh",
         "unaccounted_mwh",
         "egrid_grid_gross_loss",
