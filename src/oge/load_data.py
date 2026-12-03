@@ -163,6 +163,7 @@ def load_mats_data(year: int) -> pd.DataFrame:
         logger.info(f"Loading core_epamats__hourly_emissions from PUDL {pudl_release}")
     mats = pd.read_parquet(
         pudl_folder("core_epamats__hourly_emissions.parquet"),
+        storage_options=pudl_storage_options(),
         filters=[["year", "==", year]],
         columns=[
             "plant_id_epa",
