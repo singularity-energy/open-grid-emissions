@@ -451,6 +451,7 @@ def get_dtypes() -> dict:
 
     oge_dtypes = {
         "acid_gas_removal_efficiency": "float32",
+        "adjusted_grid_supply_mwh": "float64",
         "adjusted_losses_mwh": "float64",
         "adjusted_unaccounted_mwh": "float64",
         "annual_nox_emission_rate_lb_per_mmbtu": "float64",
@@ -559,6 +560,7 @@ def get_dtypes() -> dict:
         "sales_record_type": "string",
         "scaled_residual_profile": "float64",
         "secondary_fuel_type_epa": "string",
+        "self_supplied_direct_use_mwh": "float64",
         "shifted_residual_profile": "float64",
         "short_form_losses_mwh": "float64",
         "short_form_sales_mwh": "float64",
