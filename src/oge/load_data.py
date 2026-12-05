@@ -1036,7 +1036,7 @@ def load_raw_eia923_source_and_disposition(year: int) -> pd.DataFrame:
     return apply_dtypes(source_and_disposition)
 
 
-def load_eia_international_trade(year: int) -> pd.DataFrame:
+def load_eia_international_trade(year: int, by_country: bool = False) -> pd.DataFrame:
     """Loads annual U.S. electricity imports and exports from Table 7.1 of EIA's
     Electric Power Monthly.
 
@@ -1046,13 +1046,17 @@ def load_eia_international_trade(year: int) -> pd.DataFrame:
 
     Args:
         year (int): a four-digit year.
+        by_country (bool, optional): whether to load the imports and exports with
+            Canada and Mexico separately, instead of the U.S. totals. Defaults to
+            False.
 
     Raises:
         ValueError: if the table has no annual total for `year`.
 
     Returns:
-        pd.DataFrame: one row for the year, with the columns `report_date`,
-            `international_imports_mwh` and `international_exports_mwh`.
+        pd.DataFrame: one row for the year (or, if `by_country`, one row for each
+            country, with a `country` column of "canada" or "mexico"), with the columns
+            `report_date`, `international_imports_mwh` and `international_exports_mwh`.
     """
     filepath = downloads_folder(
         "eia_electric_power_monthly/table_7_01_international_trade.xlsx"
@@ -1060,10 +1064,15 @@ def load_eia_international_trade(year: int) -> pd.DataFrame:
     table = pd.read_excel(filepath, header=None)
     first_column = table[0].astype(str).str.strip()
 
-    # the U.S. totals are in the two columns under the "U.S. Total" group title, which
-    # is on the row above the column names
+    # each group of imports and exports is in two columns under a group title ("Canada",
+    # "Mexico" or "U.S. Total"), which is on the row above the column names
     header_row = first_column.eq("Period").idxmax()
-    us_total_column = table.iloc[header_row - 1].eq("U.S. Total").to_numpy().argmax()
+    group_titles = {"canada": "Canada", "mexico": "Mexico", "total": "U.S. Total"}
+    groups = ["canada", "mexico"] if by_country else ["total"]
+    group_columns = {
+        group: table.iloc[header_row - 1].eq(group_titles[group]).to_numpy().argmax()
+        for group in groups
+    }
 
     # annual totals are listed one row per year below an "Annual Totals" row, followed
     # by monthly values below a row for each year (for example, "Year 2025")
@@ -1079,15 +1088,20 @@ def load_eia_international_trade(year: int) -> pd.DataFrame:
 
     trade = pd.DataFrame(
         {
-            "report_date": [pd.Timestamp(year=year, month=1, day=1)],
+            "report_date": pd.Timestamp(year=year, month=1, day=1),
+            "country": groups,
             "international_imports_mwh": [
-                pd.to_numeric(annual.iloc[0, us_total_column], errors="coerce")
+                pd.to_numeric(annual.iloc[0, column], errors="coerce")
+                for column in group_columns.values()
             ],
             "international_exports_mwh": [
-                pd.to_numeric(annual.iloc[0, us_total_column + 1], errors="coerce")
+                pd.to_numeric(annual.iloc[0, column + 1], errors="coerce")
+                for column in group_columns.values()
             ],
         }
     )
+    if not by_country:
+        trade = trade.drop(columns="country")
 
     return apply_dtypes(trade)
 
@@ -2178,14 +2192,22 @@ def load_nerc_region_interconnection() -> pd.DataFrame:
     )
 
 
-def load_alaska_utility_interconnection() -> pd.DataFrame:
-    """Loads the interconnection of each Alaska utility's grid.
+def load_utility_interconnection() -> pd.DataFrame:
+    """Loads the interconnection of the utilities on each Alaska and Hawaii grid.
+
+    EIA doesn't report a BA for most Alaska plants or for most Alaska and Hawaii sales,
+    so their grid is found from the utility instead. Alaska plants are matched by the
+    utility's name, since EIA-860 only reports transmission owners by name, so a
+    utility has one record for each of the spellings EIA-860 uses. EIA-861 records are
+    matched by utility ID. Alaska utilities that aren't listed serve small isolated
+    grids.
 
     Returns:
-        pd.DataFrame: table with 'utility_name_eia' and 'interconnection' columns.
+        pd.DataFrame: table with 'utility_id_eia', 'utility_name_eia', 'state' and
+            'interconnection' columns.
     """
     return pd.read_csv(
-        reference_table_folder("alaska_utility_interconnection.csv"),
+        reference_table_folder("utility_interconnection.csv"),
         dtype=get_dtypes(),
     )
 

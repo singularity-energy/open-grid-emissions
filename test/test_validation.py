@@ -1,9 +1,11 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from oge.validation import (
     check_for_capacity_factors_above_one,
     check_for_cems_units_with_generation_but_no_fuel,
+    check_totals_are_unchanged,
     hourly_profile_source_metric,
 )
 import oge.validation as validation
@@ -179,3 +181,67 @@ def test_check_for_cems_units_with_generation_but_no_fuel():
     assert flagged["emissions_unit_id_epa"].tolist() == ["1", "2"]
     # the monthly gross generation of each flagged unit is reported
     assert flagged["gross_generation_mwh"].tolist() == [30, 30]
+
+
+@pytest.fixture
+def records_to_split():
+    """Two utilities' sales, before they are split among regions: utility 1 sells 100
+    MWh and utility 2 sells 50 MWh, and utility 2's losses are blank.
+    """
+    return pd.DataFrame(
+        {
+            "utility_id_eia": [1, 2],
+            "sales_mwh": [100.0, 50.0],
+            "losses_mwh": [5.0, np.nan],
+        }
+    )
+
+
+def test_check_totals_are_unchanged_passes_split(records_to_split):
+    """Splitting records into parts should pass, for the whole table and for each key,
+    and blank values that stay blank (or become zero) don't count as a change.
+    """
+    split = pd.DataFrame(
+        {
+            "utility_id_eia": [1, 1, 2],
+            "sales_mwh": [60.0, 40.0, 50.0],
+            "losses_mwh": [3.0, 2.0, 0.0],
+        }
+    )
+    columns = ["sales_mwh", "losses_mwh"]
+
+    # neither call raises
+    check_totals_are_unchanged(records_to_split, split, columns)
+    check_totals_are_unchanged(
+        records_to_split, split, columns, key_columns=["utility_id_eia"]
+    )
+
+
+def test_check_totals_are_unchanged_catches_changes(records_to_split):
+    """A step that loses values, or moves them from one key to another, should raise.
+
+    - Dropping part of utility 1's sales changes the total of the whole table.
+    - Moving 10 MWh of sales from utility 1 to utility 2 keeps the total of the whole
+      table, so it's only caught when the totals are compared for each utility.
+    - A difference within the tolerance is ignored.
+    """
+    lost = records_to_split.assign(sales_mwh=[90.0, 50.0])
+    moved = records_to_split.assign(sales_mwh=[90.0, 60.0])
+    rounded = records_to_split.assign(sales_mwh=[100.4, 50.0])
+
+    with pytest.raises(ValueError, match="totals"):
+        check_totals_are_unchanged(records_to_split, lost, ["sales_mwh"])
+    # moving values between keys keeps the total of the whole table
+    check_totals_are_unchanged(records_to_split, moved, ["sales_mwh"])
+    with pytest.raises(ValueError, match="totals"):
+        check_totals_are_unchanged(
+            records_to_split, moved, ["sales_mwh"], key_columns=["utility_id_eia"]
+        )
+    # a difference smaller than the tolerance is ignored
+    check_totals_are_unchanged(
+        records_to_split,
+        rounded,
+        ["sales_mwh"],
+        key_columns=["utility_id_eia"],
+        tolerance=1.0,
+    )
