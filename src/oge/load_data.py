@@ -2126,8 +2126,12 @@ def load_unit_to_boiler_associations(year: int) -> pd.DataFrame:
         dtype=get_dtypes(),
     )
     boiler_generator_assn = load_pudl_table("core_eia860__assn_boiler_generator", year)
+    # a generator can belong to several units and be associated with several boilers
     unit_boiler_assn = subplant_crosswalk.merge(
-        boiler_generator_assn, how="left", on=["plant_id_eia", "generator_id"]
+        boiler_generator_assn,
+        how="left",
+        on=["plant_id_eia", "generator_id"],
+        validate="m:m",
     )
     unit_boiler_assn = unit_boiler_assn[
         ["plant_id_eia", "emissions_unit_id_epa", "boiler_id"]

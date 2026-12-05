@@ -762,15 +762,17 @@ def load_unit_stack_heights(year: int) -> pd.DataFrame:
     boilers.
 
     Only operating and standby stacks are used, leaving out retired, cancelled, planned
-    and out-of-service stacks, as eGRID does. Each unit's stack height comes from:
+    and out-of-service stacks, as eGRID does. Each boiler's height is the height of its
+    tallest stack, as in eGRID, so a boiler with a main and a bypass stack counts as
+    the taller of the two. Each unit's stack height comes from:
 
-    1. the tallest stack of the boiler whose ID is the unit's ID, as in eGRID.
-    2. the stacks of the boilers of the unit's generators, from OGE's subplant
-       crosswalk and the EIA-860 boiler-generator associations, if they all have the
-       same height. This fills units whose IDs are not boiler IDs, such as combustion
-       turbines exhausting through a heat recovery steam generator (HRSG). For combined
-       cycles, these associations link each turbine to every boiler of the block,
-       not only its own HRSG, so units whose boilers have stacks of different heights
+    1. the height of the boiler whose ID is the unit's ID, as in eGRID.
+    2. the heights of the boilers of the unit's generators, from OGE's subplant
+       crosswalk and the EIA-860 boiler-generator associations, if those boilers all
+       have the same height. This fills units whose IDs are not boiler IDs, such as
+       combustion turbines exhausting through a heat recovery steam generator (HRSG).
+       For combined cycles, these associations link each turbine to every boiler of
+       the block, not only its own HRSG, so units whose boilers have different heights
        are left blank rather than given another turbine's stack.
 
     Stack heights are blank before 2013, when the raw EIA-860 does not report them in
@@ -789,19 +791,23 @@ def load_unit_stack_heights(year: int) -> pd.DataFrame:
         stacks["operational_status_code"].isin(OPERATING_STACK_STATUS_CODES),
         ["plant_id_eia", "stack_flue_id_eia", "stack_height_ft"],
     ]
+    # the stacks of each boiler. Stacks shared by several boilers are listed for each
+    boiler_stacks = load_pudl_table(
+        "core_eia860__assn_boiler_stack_flue",
+        year,
+        columns=["plant_id_eia", "boiler_id", "stack_flue_id_eia"],
+    )
+    boiler_stacks = boiler_stacks.merge(
+        stacks,
+        on=["plant_id_eia", "stack_flue_id_eia"],
+        how="inner",
+        validate="m:1",
+    )
+    # each boiler's height is that of its tallest stack, as in eGRID
     boiler_heights = (
-        load_pudl_table(
-            "core_eia860__assn_boiler_stack_flue",
-            year,
-            columns=["plant_id_eia", "boiler_id", "stack_flue_id_eia"],
-        )
-        .merge(
-            stacks,
-            on=["plant_id_eia", "stack_flue_id_eia"],
-            how="inner",
-            validate="m:1",
-        )
-        .groupby(["plant_id_eia", "boiler_id"], dropna=False)["stack_height_ft"]
+        boiler_stacks.groupby(["plant_id_eia", "boiler_id"], dropna=False)[
+            "stack_height_ft"
+        ]
         .max()
         .reset_index()
     )
@@ -809,14 +815,16 @@ def load_unit_stack_heights(year: int) -> pd.DataFrame:
     heights_by_id = boiler_heights.rename(
         columns={"boiler_id": "emissions_unit_id_epa"}
     )
-    # 2. the boilers of the unit's generators, only where their stacks all have the same
-    # height, since a combined cycle turbine is linked to every boiler of its block
+    # 2. the boilers of the unit's generators
+    unit_boilers = load_unit_to_boiler_associations(year)
+    unit_boilers = unit_boilers.dropna(subset=keys + ["boiler_id"]).drop_duplicates()
+    unit_boilers = unit_boilers.merge(
+        boiler_heights, on=["plant_id_eia", "boiler_id"], how="inner", validate="m:1"
+    )
+    # a combined cycle turbine is linked to every boiler of its block, so only use the
+    # boilers' heights where they all agree
     heights_by_generator = (
-        load_unit_to_boiler_associations(year)
-        .dropna(subset=keys + ["boiler_id"])
-        .drop_duplicates()
-        .merge(boiler_heights, on=["plant_id_eia", "boiler_id"], how="inner")
-        .groupby(keys, dropna=False)["stack_height_ft"]
+        unit_boilers.groupby(keys, dropna=False)["stack_height_ft"]
         .agg(["min", "max"])
         .reset_index()
     )

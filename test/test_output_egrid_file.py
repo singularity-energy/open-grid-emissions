@@ -646,26 +646,52 @@ def test_unit_table(results):
 
 def test_unit_stack_heights_from_generators_must_agree(monkeypatch):
     """A unit found only through its generators' boilers should get a stack height only
-    when all of those boilers' operating stacks have the same height.
+    when all of those boilers have the same height, where each boiler's height is that
+    of its tallest operating stack.
 
     Combined cycle turbines are linked to every boiler of their block, so a unit whose
-    boilers have stacks of different heights can't be matched to its own stack. In the
-    test data:
+    boilers have different heights can't be matched to its own stack. A boiler with a
+    main and a bypass stack has a known height, the taller one, as it does when a unit
+    has a boiler of its own ID. In the test data:
 
     - unit CT1 reaches two HRSGs whose stacks are both 150 ft, so it gets 150 ft.
     - unit CT3 reaches two HRSGs with 120 ft and 160 ft stacks, so it is blank.
     - unit CT4 reaches an HRSG with a 90 ft stack and one whose only stack is retired,
       so it gets 90 ft.
+    - unit CT5 reaches two HRSGs that each have a 100 ft and a 150 ft stack, so both
+      boilers are 150 ft and it gets 150 ft.
     """
     monkeypatch.setattr(
         output_egrid_file,
         "load_raw_eia860_stack_heights",
         lambda year: pd.DataFrame(
             {
-                "plant_id_eia": [1, 1, 2, 2, 3, 3],
-                "stack_flue_id_eia": ["S1", "S2", "S3", "S4", "S5", "S6"],
-                "operational_status_code": ["OP", "OP", "OP", "OP", "OP", "RE"],
-                "stack_height_ft": [150.0, 150.0, 120.0, 160.0, 90.0, 300.0],
+                "plant_id_eia": [1, 1, 2, 2, 3, 3, 4, 4, 4, 4],
+                "stack_flue_id_eia": [
+                    "S1",
+                    "S2",
+                    "S3",
+                    "S4",
+                    "S5",
+                    "S6",
+                    "S7",
+                    "S8",
+                    "S9",
+                    "S10",
+                ],
+                "operational_status_code": ["OP"] * 5 + ["RE"] + ["OP"] * 4,
+                "stack_height_ft": [
+                    150.0,
+                    150.0,
+                    120.0,
+                    160.0,
+                    90.0,
+                    300.0,
+                    100.0,
+                    150.0,
+                    100.0,
+                    150.0,
+                ],
             }
         ),
     )
@@ -674,9 +700,31 @@ def test_unit_stack_heights_from_generators_must_agree(monkeypatch):
         "load_pudl_table",
         lambda table, year=None, columns=None: pd.DataFrame(
             {
-                "plant_id_eia": [1, 1, 2, 2, 3, 3],
-                "boiler_id": ["HRSG1", "HRSG2", "HRSG3", "HRSG4", "HRSG5", "HRSG6"],
-                "stack_flue_id_eia": ["S1", "S2", "S3", "S4", "S5", "S6"],
+                "plant_id_eia": [1, 1, 2, 2, 3, 3, 4, 4, 4, 4],
+                "boiler_id": [
+                    "HRSG1",
+                    "HRSG2",
+                    "HRSG3",
+                    "HRSG4",
+                    "HRSG5",
+                    "HRSG6",
+                    "HRSG7",
+                    "HRSG7",
+                    "HRSG8",
+                    "HRSG8",
+                ],
+                "stack_flue_id_eia": [
+                    "S1",
+                    "S2",
+                    "S3",
+                    "S4",
+                    "S5",
+                    "S6",
+                    "S7",
+                    "S8",
+                    "S9",
+                    "S10",
+                ],
             }
         ),
     )
@@ -685,9 +733,27 @@ def test_unit_stack_heights_from_generators_must_agree(monkeypatch):
         "load_unit_to_boiler_associations",
         lambda year: pd.DataFrame(
             {
-                "plant_id_eia": [1, 1, 2, 2, 3, 3],
-                "emissions_unit_id_epa": ["CT1", "CT1", "CT3", "CT3", "CT4", "CT4"],
-                "boiler_id": ["HRSG1", "HRSG2", "HRSG3", "HRSG4", "HRSG5", "HRSG6"],
+                "plant_id_eia": [1, 1, 2, 2, 3, 3, 4, 4],
+                "emissions_unit_id_epa": [
+                    "CT1",
+                    "CT1",
+                    "CT3",
+                    "CT3",
+                    "CT4",
+                    "CT4",
+                    "CT5",
+                    "CT5",
+                ],
+                "boiler_id": [
+                    "HRSG1",
+                    "HRSG2",
+                    "HRSG3",
+                    "HRSG4",
+                    "HRSG5",
+                    "HRSG6",
+                    "HRSG7",
+                    "HRSG8",
+                ],
             }
         ),
     )
@@ -702,6 +768,8 @@ def test_unit_stack_heights_from_generators_must_agree(monkeypatch):
     assert "CT3" not in heights.index
     # the retired stack is left out before comparing heights
     assert heights["CT4"] == 90.0
+    # each boiler is the height of its taller stack, so CT5's boilers agree
+    assert heights["CT5"] == 150.0
 
 
 def test_translate_campd_values():
