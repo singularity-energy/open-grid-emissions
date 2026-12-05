@@ -37,7 +37,6 @@ from oge.constants import (
     latest_validated_year,
     current_early_release_year,
     earliest_hourly_data_year,
-    earliest_puerto_rico_data_year,
 )
 from oge.column_checks import DATA_COLUMNS, HG_DATA_COLUMNS
 from oge.filepaths import downloads_folder, outputs_folder, results_folder
@@ -156,7 +155,7 @@ def main(args):
     # https://github.com/catalyst-cooperative/pudl/issues/5370
     # https://github.com/catalyst-cooperative/pudl/issues/457
     for puerto_rico_year in range(
-        earliest_puerto_rico_data_year,
+        download_data.earliest_puerto_rico_data_year,
         max(latest_validated_year, current_early_release_year) + 1,
     ):
         download_data.download_raw_eia860m_december(puerto_rico_year)
