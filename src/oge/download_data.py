@@ -35,6 +35,11 @@ earliest_puerto_rico_data_year = 2018
 # earliest_mats_data_year is the first year of hourly mercury data reported to EPA
 # under the Mercury and Air Toxics Standards (MATS)
 earliest_mats_data_year = 2015
+# earliest_customer_sited_sales_year is the first year in which EIA includes the sales
+# of customer-sited plants in its state-level sales adjustment (utility 99999) in the
+# EIA-861 sales table. In 2012 these sales aren't in the sales table, and before 2012
+# they are reported under numbered utilities.
+earliest_customer_sited_sales_year = 2013
 
 
 def download_helper(
@@ -553,6 +558,56 @@ def download_raw_eia860m_december(year: int):
         f"https://www.eia.gov/electricity/data/eia860m/archive/xls/{filename}",
         downloads_folder(f"eia860m/{filename}"),
     )
+
+
+def download_raw_eia861(year: int):
+    """Downloads raw EIA-861 (Annual Electric Power Industry Report) data (zip files),
+    and unzips them to the downloads folder.
+
+    Most EIA-861 tables are loaded from PUDL, but PUDL doesn't include the sales by
+    customer-sited plants, which are only published in the raw files.
+
+    Args:
+        year (int): a four-digit year.
+    """
+    os.makedirs(downloads_folder("eia861"), exist_ok=True)
+    if year < 2012:
+        # for 1990-2011, EIA publishes reformatted files that match the format and
+        # titles of the current files, alongside the original files
+        download_helper(
+            f"https://www.eia.gov/electricity/data/eia861/archive/zip/861_{year}.zip",
+            downloads_folder(f"eia861/f861{year}.zip"),
+            downloads_folder(f"eia861/f861{year}"),
+            requires_unzip=True,
+            should_clean=True,
+        )
+        return
+    if (year == current_early_release_year) and (
+        current_early_release_year != latest_validated_year
+    ):
+        url = f"https://www.eia.gov/electricity/data/eia861/zip/f861{year}er.zip"
+    else:
+        url = f"https://www.eia.gov/electricity/data/eia861/zip/f861{year}.zip"
+    filename = url.split("/")[-1].split(".")[0]
+    # use the same filename for the archive, so that early release data can be
+    # downloaded once it has been moved to the archive
+    archive_url = (
+        f"https://www.eia.gov/electricity/data/eia861/archive/zip/{filename}.zip"
+    )
+    zip_filepath = downloads_folder(f"eia861/{filename}.zip")
+    output_filepath = downloads_folder(f"eia861/{filename}")
+    try:
+        download_helper(
+            url, zip_filepath, output_filepath, requires_unzip=True, should_clean=True
+        )
+    except Exception:
+        download_helper(
+            archive_url,
+            zip_filepath,
+            output_filepath,
+            requires_unzip=True,
+            should_clean=True,
+        )
 
 
 def download_eia_electric_power_monthly_trade():
