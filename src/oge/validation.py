@@ -1077,6 +1077,55 @@ def validate_shaped_totals(
         logger.info("OK")
 
 
+def check_totals_are_unchanged(
+    before: pd.DataFrame,
+    after: pd.DataFrame,
+    value_columns: list[str],
+    key_columns: list[str] | None = None,
+    tolerance: float = 1.0,
+) -> None:
+    """Checks that a step that splits, allocates or reshapes records keeps the totals
+    of its values.
+
+    A step that splits records among groups (for example, among regions) should only
+    move values between records, without adding or losing any. The totals are compared
+    for each key, if `key_columns` are given (for example, each utility), which also
+    catches values that move from one key to another, or else for the whole table.
+
+    Args:
+        before (pd.DataFrame): the records before the step.
+        after (pd.DataFrame): the records after the step.
+        value_columns (list[str]): the columns whose totals must not change.
+        key_columns (list[str] | None, optional): the columns to compare totals for,
+            which must be in both tables. Defaults to None, which compares the totals
+            of the whole table.
+        tolerance (float, optional): the largest difference that is ignored, in the
+            units of `value_columns`, to allow for rounding errors. Defaults to 1.0.
+
+    Raises:
+        ValueError: if any total differs by more than `tolerance`.
+    """
+    # blank values are treated as zero, which is intended: a step that turns blanks
+    # into zeros (or the reverse) doesn't change the totals
+    if key_columns:
+        before_totals = before.groupby(key_columns, dropna=False)[value_columns].sum()
+        after_totals = after.groupby(key_columns, dropna=False)[value_columns].sum()
+        # keys missing from either table count as zero, so lost keys are caught too
+        difference = after_totals.sub(before_totals, fill_value=0)
+    else:
+        difference = (
+            (after[value_columns].sum() - before[value_columns].sum())
+            .to_frame("difference")
+            .T
+        )
+    changed = difference[(difference.abs() > tolerance).any(axis=1)]
+    if len(changed) > 0:
+        raise ValueError(
+            "The totals of these values changed:\n"
+            f"{limit_error_output_df(changed).to_string()}"
+        )
+
+
 def validate_unique_datetimes(year, df, df_name, keys):
     """Validates that there are unique datetimes per group in a dataframe.
 

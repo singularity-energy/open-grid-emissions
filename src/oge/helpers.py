@@ -1059,7 +1059,15 @@ def assign_alaska_interconnection(df: pd.DataFrame, year: int) -> pd.DataFrame:
         pd.DataFrame: original data frame with the interconnection of Alaska plants
             filled in where it was missing.
     """
-    utility_interconnection = load_data.load_alaska_utility_interconnection()
+    # the grid of each Alaska utility name. Some names (such as the Southeast Alaska
+    # Power Agency's) belong to more than one utility ID on the same grid
+    utility_interconnection = load_data.load_utility_interconnection()
+    utility_interconnection = utility_interconnection[
+        utility_interconnection["state"] == "AK"
+    ]
+    utility_interconnection = utility_interconnection.drop_duplicates(
+        subset=["utility_name_eia", "interconnection"]
+    )
     utility_interconnection = utility_interconnection.set_index("utility_name_eia")[
         "interconnection"
     ]
