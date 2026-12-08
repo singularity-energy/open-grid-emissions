@@ -1,0 +1,216 @@
+---
+stoplight-id: grid_gross_loss
+---
+
+## Grid gross loss
+
+Some of the electricity that power plants put onto the grid never reaches end users: it is lost in transmission lines, transformers, and distribution wires on the way. **Grid gross loss (GGL)** is the share of the electricity entering the grid that is lost in transmission and distribution before it reaches an end user. It is used to convert between electricity delivered to customers and electricity generated, for example to estimate the emissions associated with electricity lost on the grid. EPA's eGRID publishes GGL values for this purpose.
+
+**Highlights**
+- OGE calculates GGL directly from the underlying EIA source data (Forms EIA-861, EIA-923, and EIA-111), rather than from EIA's State Electricity Profiles, which is what eGRID uses. Applying eGRID's formula to this data reproduces eGRID's national GGL to within 0.01 percentage points.
+- OGE's GGL adds three improvements to eGRID's method: it estimates the losses of small utilities that don't report losses to EIA, it leaves out electricity that is generated and sold on a customer's own site, which never enters the grid, and it only subtracts the direct use that plants generate themselves, not the electricity they buy from the grid. Together, these raise the national GGL by 0.005–0.14 percentage points (for example, from 4.20% to 4.34% in 2023).
+- GGL is currently calculated for the U.S. as a whole, for 2016 onward. Values for grid interconnections and other regions are planned.
+
+### Why OGE calculates GGL from the source data
+
+eGRID calculates GGL for each grid interconnection from Table 10 (Supply and disposition of electricity) of EIA's [State Electricity Profiles](https://www.eia.gov/electricity/state/). OGE builds on eGRID's approach, but calculates GGL directly from the EIA data that the State Electricity Profiles are built from, for three reasons:
+
+1. **Timeliness**: the State Electricity Profiles are published several months after the underlying EIA-861 and EIA-923 data, which delays the publication of GGL.
+2. **Regional differences in losses**: reproducing the State Electricity Profiles' loss data from EIA-861 showed that they estimate each state's losses by multiplying the state's retail sales by a single national loss ratio. So eGRID's GGL for each interconnection carries no information about regional differences in losses. Interconnections only differ in their denominators (see [Comparison with eGRID2023](#comparison-with-egrid2023)). Working from utility-level data makes it possible to calculate losses for each region.
+3. **Transparency and improvements**: calculating from the source data makes each step of the calculation visible, and lets OGE improve it where the State Electricity Profiles leave out or misclassify electricity.
+
+## The method
+
+### Formula
+
+GGL divides the electricity lost on the grid by the electricity entering the grid:
+
+```
+grid gross loss = losses / energy entering the grid
+
+losses                   = reported losses + estimated losses of short-form utilities
+energy entering the grid = net generation + international imports − self-supplied direct use − customer-sited sales
+```
+
+The denominator is measured on the **supply side**: the electricity generated in the U.S. and imported from Canada and Mexico, minus the electricity that never enters the grid because it is used or sold on the same site where it is generated.
+
+Since the supply and demand of electricity must balance, the same energy can also be measured on the **disposition side**, as the electricity that is delivered to end users, exported, or lost on the way:
+
+```
+energy entering the grid = net generation + international imports − self-supplied direct use − customer-sited sales  (supply)
+                         = delivered energy + international exports + losses + unaccounted electricity                 (disposition)
+```
+
+The two sides would be equal without the last term if every use of the electricity were reported. In practice, the deliveries and losses that utilities report don't add up to the supply, so the disposition side includes **unaccounted electricity**, the difference between the two. Unaccounted electricity can't be measured directly: it can only be calculated as the supply minus everything else. So OGE measures the denominator on the supply side, which doesn't depend on how completely utilities report their deliveries and losses, and uses the disposition side to show where the energy entering the grid goes (see [How the energy entering the grid is used](#how-the-energy-entering-the-grid-is-used)).
+
+### Losses
+
+#### Reported losses
+
+Utilities, power marketers, and other entities that file the full EIA-861 form report their **total energy losses** in their energy sources and disposition (Schedule 2, Part B). EIA's instructions define losses as electricity "lost from transmission, distribution, and/or unaccounted for", calculated as the difference between the respondent's total sources and all of its other dispositions (retail sales, sales for resale, and electricity furnished or consumed without charge). So reported losses are the residual of each respondent's energy accounts, not a direct measurement.
+
+OGE sums the losses of every respondent, as EIA does, which includes entities without retail customers, such as wholesale power marketers, transmission companies and federal power marketing administrations (about 15 TWh of losses a year). Utilities report about 170–210 TWh of losses a year in total.
+
+#### Estimated losses of short-form utilities
+
+About 1,700 small utilities file a short version of the form (EIA-861S), which only collects their sales, revenue, and number of customers, and not their losses. They sell 87–93 TWh a year (2020–2025), so leaving out their losses would understate GGL.
+
+According to the [form's current instructions](https://www.eia.gov/survey/form/eia_861s/instructions.pdf), utilities can file the short form if they reported less than 200,000 MWh of sales on their last full form, only provide bundled service (both the electricity and its delivery), aren't needed for the quality of EIA's statistical estimates, and don't report on the monthly EIA-861M. Earlier instructions (for example, those approved through March 2020) set the threshold at 100,000 MWh of retail sales or less in the prior year. The data suggests that the higher threshold took effect with the 2020 data: about 580 utilities switched to the short form in 2020, more than half of which sold more than 100,000 MWh in 2019. EIA only offers the short form in seven out of every eight years. In the eighth year (most recently 2019), every utility files the full form, including losses. So almost every short-form utility has reported its losses in an earlier year, and OGE estimates each utility's losses as its short-form sales times its **loss rate** (losses ÷ retail sales) from the most recent year in which it filed the full form and reported losses (going back to 2005):
+
+- **Reported zero losses are used as a 0% rate.** About 340 short-form utilities reported zero losses in 2019. EIA's raw 2019 data writes missing values as zero rather than blank, unlike other years, so some of these zeros may be losses that weren't reported. Treating them as missing instead would raise GGL by about 0.015 percentage points.
+- **Negative losses are clipped to zero** (only two utility-years have negative losses).
+- **Rates are otherwise used as reported, without capping.** About 40 short-form utilities a year have a rate above 20%. A few of these look like reporting errors, or reflect utilities that mostly sell wholesale, so their losses are large compared with their retail sales: for example, the City of Albion, Idaho (6,189%, adding about 0.25 TWh a year) and Deseret Generation & Transmission (395%, adding about 0.18 TWh a year). OGE doesn't cap them, since any threshold would be arbitrary, but the pipeline lists rates outside 0–20% in a warning.
+- **Utilities that have never reported losses** (6–12 utilities a year since 2020, with 0.25–0.41 TWh of sales) get no estimated losses.
+
+OGE's approach was tested by predicting each utility's 2019 losses, when all of them filed the full form, from their earlier filings. With a rate from 2018 or earlier (utilities that switched to the short form in 2020), total predicted losses were within 2% of reported losses. With a rate that was eight years old (utilities on the short form since 2012), total losses were 20% too high, mostly because of a few utilities that mostly sell wholesale, and 7% too high without rates above 20%. Since 2020, almost every short-form utility uses its rate from 2019.
+
+These estimated losses add 2.1–2.2 TWh a year in 2016–2018 and 5.2–5.6 TWh a year in 2020–2025 (an average rate of about 6%, which is consistent with what these utilities reported when they last filed the full form). There are none in 2019, when every utility filed the full form.
+
+### Energy entering the grid
+
+#### Net generation
+
+Net generation is the total net generation of all U.S. power plants in the 50 states and DC, from EIA-923. It includes **EIA's state-level estimates** (plant ID 99999, "State-Fuel Level Increment"), which are EIA's estimates for plants that didn't respond or whose data wasn't verified, rolled up by state, sector, and fuel. They add 4–12 TWh a year (2018–2025), and EIA includes them in its published totals. PUDL doesn't include these estimates, so they come from EIA's raw EIA-923 file, and the rest of net generation comes from PUDL. Puerto Rico is left out, since EIA-861 only covers the 50 states and DC.
+
+#### International imports
+
+International imports are the electricity imported from Canada and Mexico, which EIA collects on Form EIA-111 from the owners of facilities that cross the border, and publishes in [Table 7.1 of the Electric Power Monthly](https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_7_01). The table has annual totals from 2016 onward, which is why GGL is calculated from 2016.
+
+EIA-930 also reports the interchange between U.S. balancing authorities and those in Canada and Mexico, but its totals are mostly lower than EIA-111's (for example, 35.7 TWh of imports in 2023, compared with 38.9 TWh from EIA-111), because each pair of balancing authorities reports one net value per hour, and because almost no imports from Mexico are reported. OGE uses EIA-111 for the national total, and plans to use EIA-930 to divide it between regions.
+
+#### Direct use
+
+**Direct use** is electricity that commercial and industrial facilities generate and use themselves, for example at a factory with its own cogeneration plant. It never enters the grid, so it is subtracted from net generation. Plants report direct use on EIA-923 Schedules 6 and 7 as all of the electricity used by their own processes, including electricity bought from the grid (which plants report separately as incoming electricity), which did travel over the grid.
+
+EIA's State Electricity Profiles cap each plant's direct use at its gross generation. OGE reproduces this exactly in every year from 2016 to 2024 (about 135–144 TWh a year), and uses it to reproduce eGRID's GGL. But the cap still counts electricity that a plant bought, if the plant also generated at least as much. So for its own GGL, OGE uses **self-supplied direct use**: each plant's reported direct use minus its incoming electricity, capped at its gross generation (121–133 TWh a year, 10–15 TWh less than EIA's). For example, a plant that generates 100 MWh, buys 50 MWh and uses 120 MWh in its own processes (and sells the rest to the grid) supplied 70 MWh of its direct use itself, not the 100 MWh that EIA's cap counts. Plants without a state, which are mostly in Puerto Rico, are left out, as EIA does.
+
+Self-supplied direct use also avoids counting battery charging twice. A battery's net generation is its discharge minus its charging, so charging is already subtracted from net generation. Some batteries also report their charging energy as both incoming electricity and direct use, so EIA's cap subtracts it a second time. For example, in 2024 the Kapolei Energy Storage plant on Oahu reported 206 GWh of charging as both, and 186 GWh of discharge, so EIA's cap subtracts 186 GWh that net generation had already left out. Direct use at plants with batteries has grown from 0.4 TWh in 2016 to 4.4 TWh in 2025 under EIA's definition. Batteries don't all report the same way: most standalone batteries report their charging as incoming electricity, and either no direct use or a smaller amount (likely their own auxiliary use). Self-supplied direct use doesn't catch batteries that charge from a solar or wind plant on the same site and report that charging as direct use, since none of it is incoming electricity. Solar and wind plants with batteries had 0.3–1.4 TWh a year of self-supplied direct use in 2021–2025, some of which is likely this charging, which would lower national GGL by less than 0.002 percentage points.
+
+#### Customer-sited sales
+
+**Customer-sited plants** are nonutility plants that sell electricity directly to a customer on the same site, for example a cogeneration plant at a factory, or solar panels on a building that are owned by a third party. This electricity is part of net generation, but it never enters the grid, so it can't be lost in transmission or distribution, and it is subtracted from the energy entering the grid (13–17 TWh a year). EIA collects these sales on Form EIA-923 and publishes them with the EIA-861 data (`Sales_Ult_Cust_CS_{year}.xlsx`), but PUDL doesn't include them, so they come from EIA's raw file.
+
+#### Energy storage
+
+Energy storage plants, such as batteries, are counted through their net generation, which is their discharge minus the electricity they use to charge (about −2.4 TWh for all batteries in 2024). So charging and discharging cancel out, and only the energy lost in storage reduces the energy entering the grid, in the same way as a power plant's own use of electricity. This energy isn't counted as grid losses, since it isn't lost in transmission or distribution. Charging isn't a retail sale, so it isn't part of delivered energy either. The losses on the wires that carry charging energy are real grid losses, and are part of the losses that utilities report.
+
+### How the energy entering the grid is used
+
+On the disposition side, the energy entering the grid is the energy delivered to customers, exported, or lost, plus electricity that isn't accounted for by any of these:
+
+```
+energy entering the grid = delivered energy + international exports + losses + unaccounted electricity
+```
+
+| TWh | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Delivered energy | 3,763.2 | 3,718.2 | 3,859.5 | 3,803.2 | 3,715.9 | 3,799.1 | 3,916.0 | 3,864.1 | 3,963.7 | 4,067.8 |
+| International exports | 6.2 | 9.4 | 13.8 | 20.0 | 14.1 | 13.9 | 15.8 | 20.0 | 19.4 | 17.7 |
+| Losses | 198.6 | 204.6 | 201.3 | 206.7 | 212.3 | 184.4 | 218.0 | 177.0 | 190.9 | 196.2 |
+| Unaccounted electricity | 41.4 | 26.9 | 18.0 | 12.7 | −13.3 | 23.6 | −4.8 | 19.9 | 29.0 | 36.4 |
+| **Energy entering the grid** | **4,009.3** | **3,959.1** | **4,092.5** | **4,042.6** | **3,929.0** | **4,020.9** | **4,145.0** | **4,081.0** | **4,203.0** | **4,318.1** |
+
+These values don't change GGL, since its denominator is calculated from the supply side, but they show where the energy entering the grid goes, and how much of it utilities' reports don't account for.
+
+#### Delivered energy
+
+**Delivered energy** is the electricity delivered over the grid to end users:
+
+```
+delivered energy = retail sales − behind-the-meter sales − customer-sited sales
+                   + electricity furnished or consumed without charge
+```
+
+- **Retail sales** are the sales to end users reported on EIA-861 (Schedule 4). In states with retail choice, a retailer (for example, a retail power marketer or community choice aggregator) sells the electricity, and the local utility delivers it, and both report the sale: the retailer as an energy-only sale (Part B) and the utility as a delivery-only sale (Part C). So delivery-only sales are left out, to avoid counting the same electricity twice, as EIA does. EIA's sales also include a state-level adjustment (utility 99999), which is mostly the sales of short-form utilities and customer-sited plants.
+- **Behind-the-meter sales** are the sales of companies that own generating systems on their customers' premises (mostly rooftop solar, from companies such as Sunrun, Tesla, and Sunnova) and sell the output to those customers (5–12 TWh a year). This electricity never enters the grid, and isn't in net generation either, since these systems are too small to report to EIA-923.
+- **Customer-sited sales** (above) are also part of EIA's retail sales, so they are left out of delivered energy too.
+- **Electricity furnished or consumed without charge** is delivered over the grid without being sold (15–22 TWh a year), for example for street lighting, or for a water agency's pumping. Utilities report it in their energy sources and disposition.
+
+#### International exports
+
+International exports are the electricity exported to Canada and Mexico, from the same EIA-111 data as imports. Exports are part of the energy entering the grid, since the losses include the losses on transmitting them to the border.
+
+#### Unaccounted electricity
+
+**Unaccounted electricity** is the rest of the energy entering the grid, which isn't delivered, exported, or reported as lost. It is the same kind of residual that EIA reports as "Unaccounted" in its State Electricity Profiles. It ranged from −13 to +41 TWh in 2016–2025, but was positive in most years.
+
+Like eGRID, the current method treats unaccounted electricity as energy that entered the grid but wasn't lost, so it is only part of the denominator. But some of it is likely losses that no one reports (see [Limitations and future work](#limitations-and-future-work)). If all of it were losses, national GGL would be up to about 1 percentage point higher, so OGE may revisit this treatment once it can calculate unaccounted electricity for each region.
+
+### Results
+
+| | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Losses (TWh) | 198.6 | 204.6 | 201.3 | 206.7 | 212.3 | 184.4 | 218.0 | 177.0 | 190.9 | 196.2 |
+| Energy entering the grid (TWh) | 4,009.3 | 3,959.1 | 4,092.5 | 4,042.6 | 3,929.0 | 4,020.9 | 4,145.0 | 4,081.0 | 4,203.0 | 4,318.1 |
+| **Grid gross loss** | **4.953%** | **5.168%** | **4.918%** | **5.112%** | **5.403%** | **4.587%** | **5.259%** | **4.336%** | **4.542%** | **4.544%** |
+
+The year-to-year changes mostly reflect changes in reported losses, which are noisier than physical losses would be. For example, Pacific Gas & Electric reported 17–34 TWh of losses a year in 2019, 2020 and 2022, compared with about 4 TWh in other years, which accounts for much of the higher GGL in those years.
+
+## Comparison with eGRID2023
+
+This section compares OGE's method with the method EPA used for eGRID2023, the most recent edition of eGRID published by EPA, as implemented in EPA's published eGRID code. The same formula also reproduces the national GGL that EPA published in eGRID2018 to eGRID2022.
+
+### eGRID2023's method
+
+eGRID2023 calculates GGL for each interconnection (Eastern, Western, ERCOT, Alaska, and Hawaii) and for the U.S. from Table 10 of each state's State Electricity Profile:
+
+```
+eGRID grid gross loss = estimated losses / (total disposition − net interstate exports − direct use)
+```
+
+eGRID describes the denominator as "total disposition without exports", but only net interstate exports are subtracted, and international exports stay in. Nationally, net interstate trade is zero, and Table 10's total disposition equals its total supply, so eGRID's national denominator is the same supply-side measure that OGE uses, but with EIA's direct use rather than self-supplied direct use, and without leaving out customer-sited sales:
+
+```
+total disposition − direct use = net generation + international imports − direct use
+                               = retail sales + international exports + estimated losses + unaccounted
+```
+
+Each state's estimated losses in Table 10 are its retail sales times a single national ratio: all losses reported on EIA-861, divided by all retail sales (including EIA's state-level adjustment). OGE's calculation of this ratio from EIA-861 matches the ratio in Table 10 to four decimal places in every year from 2013 to 2024 (for example, 4.429% in 2023).
+
+### Reproducing eGRID's national GGL
+
+Applying eGRID2023's formula to the source data (`egrid_grid_gross_loss`), with reported losses only, EIA's direct use, and without leaving out customer-sited sales, reproduces eGRID's national GGL. The table also shows OGE's full method, with its improvements (see [Differences from eGRID2023](#differences-from-egrid2023)):
+
+| | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 |
+|---|---|---|---|---|---|---|
+| Published by EPA (eGRID2018 to eGRID2023) using SEP data inputs | 4.868% | 5.1% | 5.3% | 4.5% | 5.1% | 4.2% |
+| eGRID2023 method using EIA source data directly | 4.860% | 5.107% | 5.265% | 4.450% | 5.121% | 4.200% |
+| OGE method (with method enhancements) | 4.918% | 5.112% | 5.403% | 4.587% | 5.259% | 4.336% |
+
+Rounded to the three decimal places that eGRID publishes (for example, 0.051), the recalculated values match the national GGL that EPA published in eGRID2019 to eGRID2023, and are 0.008 percentage points lower than eGRID2018's, which was published with more decimal places. The small differences don't come from the data: applying the same formula to the national totals in EIA's State Electricity Profiles gives the same values as the recalculation (except 0.001 percentage points in 2021, when EIA's table was published before a revision of the EIA-923 data). Instead, they come from how eGRID divides states between interconnections and then adds up the interconnections to get the U.S. value (see [Issues in eGRID2023's calculation](#issues-in-egrid2023s-calculation)).
+
+### Differences from eGRID2023
+
+| | eGRID2023 | OGE | Effect on national GGL |
+|---|---|---|---|
+| **Data sources** | EIA's State Electricity Profiles | EIA-861, EIA-923, and EIA-111 directly | None nationally, but available sooner, and allows regional losses |
+| **Losses of short-form utilities** | Not included: their sales are in retail sales, but their losses aren't | Estimated from each utility's loss rate in the last year it filed the full form | +0.05 percentage points in 2016–2018, +0.12–0.14 in 2020–2025 (none in 2019) |
+| **Customer-sited sales** | Included in the energy entering the grid | Left out, since this electricity never enters the grid | +0.016–0.019 percentage points |
+| **Direct use** | Capped at each plant's gross generation, which still includes some electricity bought from the grid, and battery charging that is already netted out of net generation | Only the direct use that plants generate themselves (reported direct use minus incoming electricity, capped at gross generation) | −0.013 to −0.016 percentage points |
+| **Regional losses** | One national loss ratio applied to every state's sales | Planned: each utility's losses assigned to the regions it serves | Regional values not yet available |
+
+In 2023, for example, these changes raise national GGL from 4.20% to 4.34%. Leaving out behind-the-meter sales and adding electricity furnished or consumed without charge (see [Delivered energy](#delivered-energy)) don't change GGL, since they only change how the energy entering the grid is divided between delivered energy and unaccounted electricity.
+
+### Issues in eGRID2023's calculation
+
+Reproducing eGRID2023's calculation also showed two issues in it:
+
+- **No regional information about losses**: since the State Electricity Profiles estimate every state's losses with the same national ratio, eGRID's GGL for each interconnection only differs from the national ratio because of differences in each interconnection's international exports and unaccounted electricity, relative to its sales.
+- **States split between interconnections are undercounted**: eGRID divides the values of Montana, Nebraska, New Mexico, South Dakota, and Texas between interconnections by each interconnection's share of the state's net generation. The shares are calculated as a share of all of the state's generation, but only plants that match an EIA-860 plant and a pair of state and NERC region in eGRID's lookup table are counted, so the shares add up to less than 100%, and the rest of these states' losses and energy is left out of the interconnection and U.S. totals. Two things fall out: EIA's state-level estimates of net generation (plant ID 99999, for example 0.1–1.6 TWh of Texas generation a year), and New Mexico's plants in the Southwest Power Pool, which EIA-860 now lists in the MRO NERC region, a pairing that isn't in eGRID's lookup table. This is about 10 TWh, or a quarter of New Mexico's generation, in every year from 2018 to 2024, so eGRID's Eastern interconnection gets almost none of eastern New Mexico. In eGRID2018 to eGRID2023, the losses left out (0.33–0.42 TWh a year) exactly match the difference between eGRID's U.S. losses and EIA's national Table 10. Since each split state's losses and energy are scaled down together, the effect on eGRID's U.S. GGL is small (up to 0.008 percentage points).
+
+## Limitations and future work
+
+GGL currently has several known limitations, some of which OGE plans to address as it calculates GGL for regions:
+
+- **National values only**: GGL is currently calculated for the U.S. as a whole. OGE plans to calculate it for each interconnection, balancing authority, and NERC region, by assigning each utility's losses and sales to the regions it serves, and calculating the energy entering the grid in each region from generation, interchange, and international trade.
+- **Losses that no one reports**: unaccounted electricity is mostly positive, and part of it is likely losses that aren't in any respondent's energy accounts, so the current method may understate GGL. For example:
+  - Texas's wires utilities (such as Oncor and CenterPoint) don't buy or sell electricity, so they report no energy accounts. Their losses only show up when the retail electric providers that serve their customers report them. But in 2023, about two-thirds of the electricity that retail electric providers sold in ERCOT was sold by providers that reported purchases exactly equal to their sales, and no losses.
+  - In other states with retail choice, a utility's energy accounts only include the electricity it buys itself, so its losses may not include the losses on electricity delivered for retailers. In 2023, the reported losses in the 16 states where delivery-only sales are more than 15% of sales add up to 3.8% of their sales, compared with 4.45% in other states. The loss rates of Ohio (2.2%), Illinois (2.3%), and Pennsylvania (2.9%) are lower than seems physically plausible.
+  - Some transmission systems report no losses, for example the Bonneville Power Administration, which transmitted about 100 TWh for others in 2023.
+  - Some utilities leave their losses blank in some years, either by reporting them as electricity consumed without charge instead (for example, Public Service Electric & Gas in 2024), or by leaving them out of their accounts altogether (for example, Duke Energy Ohio in 2024 and 2025).
+  - Losses on electricity transmitted over other utilities' systems are only counted if the system that transmits it reports them, which it doesn't always do.
+
+  OGE doesn't currently estimate these losses, since there is no reliable way to tell from EIA-861 alone how much of them is already counted elsewhere. Calculating unaccounted electricity for each region should show how large they are. ERCOT, which has few connections to the rest of the U.S., is the clearest test case.
+- **Losses that may be overstated**: some reported losses may not be physical losses, or may be counted twice. Pacific Gas & Electric's reported losses in 2019, 2020 and 2022 (17–34 TWh a year, compared with about 4 TWh in other years) are the main reason that unaccounted electricity is negative in 2020 and 2022. In California, 8 community choice aggregators, all in Pacific Gas & Electric's territory, report losses (1.4–1.8 TWh a year) on electricity that Pacific Gas & Electric appears to report losses on too. Utilities that buy the output of a battery they don't own may also count the electricity used to charge it as losses, if they don't report it as a sale. For example, Hawaiian Electric reported 457 GWh of losses on Oahu in 2024, compared with 250–290 GWh in every other year from 2016 to 2025, and the difference is close to the 206 GWh used to charge the Kapolei Energy Storage plant that year. This will become more common as storage grows. OGE doesn't adjust these, since rules to identify over-reported losses would be arbitrary.
+- **Years before 2016**: the Electric Power Monthly doesn't have annual international trade totals before 2016. Earlier years would also need different handling of customer-sited sales, which EIA only includes in its state-level sales adjustment from 2013.
+- **Short-form utilities' loss rates**: since 2020, most short-form utilities' losses are estimated from their 2019 loss rate, which will be 8 years old by the next year in which every utility files the full form (2027, if EIA keeps the same cycle).
