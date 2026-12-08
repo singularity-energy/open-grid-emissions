@@ -97,9 +97,11 @@ def test_calculate_loss_ratios_returns_one_row_per_year(operational_data, sales)
     )
 
 
-def test_check_loss_ratios_are_plausible_warns(operational_data, sales, caplog):
-    """A blank ratio, or one outside the plausible range, should be listed in a
-    warning, so that a problem in the input data doesn't go unnoticed.
+def test_check_loss_ratios_are_plausible_warns_about_blank_ratio(
+    operational_data, sales, caplog
+):
+    """A blank ratio should be listed in a warning, so that a problem in the input data
+    doesn't go unnoticed.
 
     In 2024 no utility reports losses, so the ratio is blank.
     """
@@ -109,3 +111,52 @@ def test_check_loss_ratios_are_plausible_warns(operational_data, sales, caplog):
         grid_gross_loss.check_loss_ratios_are_plausible(result, ["eia_loss_ratio"])
 
     assert "1 records have a eia_loss_ratio outside the range" in caplog.text
+
+
+def test_check_loss_ratios_are_plausible_warns_about_out_of_range_ratios(caplog):
+    """Ratios below 0% or above 20% should be listed in a warning, and ratios inside
+    the range, including exactly 0% and 20%, shouldn't be.
+
+    Each ratio is in a different year, so the warning's table shows which ones were
+    flagged:
+    - 2016 (−1%) and 2020 (25%) are outside the range
+    - 2017 (0%) and 2019 (20%) are on the bounds, which are inclusive
+    - 2018 (6%) is a typical value
+    """
+    ratios = pd.DataFrame(
+        {
+            "report_date": pd.to_datetime(
+                ["2016-01-01", "2017-01-01", "2018-01-01", "2019-01-01", "2020-01-01"]
+            ),
+            "eia_loss_ratio": [-0.01, 0.0, 0.06, 0.2, 0.25],
+        }
+    )
+
+    with caplog.at_level(logging.WARNING):
+        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["eia_loss_ratio"])
+
+    # only the negative and above-20% ratios are counted
+    assert "2 records have a eia_loss_ratio outside the range" in caplog.text
+    # and listed
+    assert "2016-01-01" in caplog.text
+    assert "2020-01-01" in caplog.text
+    # the ratios on the bounds and inside the range aren't listed
+    for year in ["2017", "2018", "2019"]:
+        assert f"{year}-01-01" not in caplog.text
+
+
+def test_check_loss_ratios_are_plausible_accepts_bounds(caplog):
+    """Ratios of exactly 0% and 20% are inside the plausible range, so they shouldn't
+    cause a warning at all.
+    """
+    ratios = pd.DataFrame(
+        {
+            "report_date": pd.to_datetime(["2017-01-01", "2019-01-01"]),
+            "eia_loss_ratio": [0.0, 0.2],
+        }
+    )
+
+    with caplog.at_level(logging.WARNING):
+        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["eia_loss_ratio"])
+
+    assert "outside the range" not in caplog.text
