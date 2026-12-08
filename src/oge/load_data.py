@@ -38,6 +38,25 @@ from oge.logging_util import get_logger
 logger = get_logger(__name__)
 
 
+def is_early_release_year(year: int) -> bool:
+    """Checks whether a year's raw EIA-860 and EIA-923 files are an early release.
+
+    EIA publishes the most recent year's data as an early release, in different folders
+    and files from the final release. `current_early_release_year` is only loaded from
+    the early release while it's newer than `latest_validated_year`; once the two are
+    the same year, that year's final release is used.
+
+    Args:
+        year (int): a four-digit year.
+
+    Returns:
+        bool: True if the year's data comes from EIA's early release.
+    """
+    return (year == current_early_release_year) and (
+        current_early_release_year != latest_validated_year
+    )
+
+
 def load_cems_data(year: int) -> pd.DataFrame:
     """Loads CEMS data for the specified year from the PUDL database
 
@@ -394,9 +413,7 @@ def load_raw_eia860_plant_geographical_info(year: int) -> pd.DataFrame:
     """
     # load geographic information from the raw EIA-860 file to supplement missing
     # information from pudl
-    if (year == current_early_release_year) and (
-        current_early_release_year != latest_validated_year
-    ):
+    if is_early_release_year(year):
         filepath = find_downloaded_file(
             f"eia860/eia860{year}ER", f"2___Plant_Y{year}*.xlsx"
         )
@@ -454,9 +471,7 @@ def load_raw_eia860_generator_dates_and_unit_ids(year: int) -> pd.DataFrame:
     """
     # load operating dates from the raw EIA-860 file to supplement missing operating
     # dates from pudl
-    if (year == current_early_release_year) and (
-        current_early_release_year != latest_validated_year
-    ):
+    if is_early_release_year(year):
         filepath = find_downloaded_file(
             f"eia860/eia860{year}ER", f"3_1_Generator_Y{year}*.xlsx"
         )
@@ -724,9 +739,7 @@ def load_raw_eia860_stack_heights(year: int) -> pd.DataFrame:
             "onward."
         )
         return apply_dtypes(pd.DataFrame(columns=columns))
-    if (year == current_early_release_year) and (
-        current_early_release_year != latest_validated_year
-    ):
+    if is_early_release_year(year):
         filepath = find_downloaded_file(
             f"eia860/eia860{year}ER", f"6_2_EnviroEquip_Y{year}*.xlsx"
         )
@@ -793,9 +806,7 @@ def load_raw_eia923_puerto_rico_generation_fuel(year: int) -> pd.DataFrame:
         pd.DataFrame: one row per plant, prime mover, energy source code, and month,
             using the column names of PUDL's generation and fuel table.
     """
-    is_early_release = (year == current_early_release_year) and (
-        current_early_release_year != latest_validated_year
-    )
+    is_early_release = is_early_release_year(year)
     directory = f"eia923/f923_{year}er" if is_early_release else f"eia923/f923_{year}"
     filepath = find_downloaded_file(
         directory, f"EIA923_Schedules_2_3_4_5_M_12_{year}*.xlsx"
@@ -910,10 +921,11 @@ def load_raw_eia923_state_fuel_increments(year: int) -> pd.DataFrame:
             the columns `report_date`, `state`, `sector_id_eia`, `prime_mover_code`,
             `energy_source_code` and `net_generation_mwh`.
     """
-    is_early_release = (year == current_early_release_year) and (
-        current_early_release_year != latest_validated_year
+    directory = (
+        f"eia923/f923_{year}er"
+        if is_early_release_year(year)
+        else f"eia923/f923_{year}"
     )
-    directory = f"eia923/f923_{year}er" if is_early_release else f"eia923/f923_{year}"
     filepath = find_downloaded_file(
         directory, f"EIA923_Schedules_2_3_4_5_M_12_{year}*.xlsx"
     )
@@ -971,10 +983,11 @@ def load_raw_eia923_source_and_disposition(year: int) -> pd.DataFrame:
             `direct_use_mwh` is all the electricity used by the plant's manufacturing
             or service process, including purchased electricity.
     """
-    is_early_release = (year == current_early_release_year) and (
-        current_early_release_year != latest_validated_year
+    directory = (
+        f"eia923/f923_{year}er"
+        if is_early_release_year(year)
+        else f"eia923/f923_{year}"
     )
-    directory = f"eia923/f923_{year}er" if is_early_release else f"eia923/f923_{year}"
     filepath = find_downloaded_file(
         directory, f"EIA923_Schedules_6_7_NU_SourceNDisposition_{year}*.xlsx"
     )
@@ -2259,9 +2272,7 @@ def load_emissions_controls_eia923(year: int) -> pd.DataFrame:
                 ),
             }[year]
             header_row = 4
-        elif (year == current_early_release_year) and (
-            current_early_release_year != latest_validated_year
-        ):
+        elif is_early_release_year(year):
             schedule_8_filename = find_downloaded_file(
                 f"eia923/f923_{year}er",
                 f"EIA923_Schedule_8*{year}*Early*Release*.xlsx",

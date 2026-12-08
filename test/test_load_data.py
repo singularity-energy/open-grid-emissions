@@ -686,3 +686,21 @@ def test_load_raw_eia923_source_and_disposition(monkeypatch, tmp_path):
     assert pd.isna(source_and_disposition["incoming_electricity_mwh"].iloc[1])
     # a plant without a state keeps a blank state, so it can be left out later
     assert pd.isna(source_and_disposition["state"].iloc[1])
+
+
+def test_is_early_release_year(monkeypatch):
+    """Only the current early release year should use EIA's early release, and only
+    while it's newer than the latest validated year.
+
+    Once the early release year is validated, its final release is used instead.
+    """
+    monkeypatch.setattr(load_data, "current_early_release_year", 2025)
+    monkeypatch.setattr(load_data, "latest_validated_year", 2024)
+    # the newest year, before it's validated
+    assert load_data.is_early_release_year(2025)
+    # a validated year
+    assert not load_data.is_early_release_year(2024)
+
+    monkeypatch.setattr(load_data, "latest_validated_year", 2025)
+    # the newest year, once it's validated
+    assert not load_data.is_early_release_year(2025)

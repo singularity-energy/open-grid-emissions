@@ -316,3 +316,48 @@ def test_calculate_national_grid_gross_loss_rejects_early_years():
     """
     with pytest.raises(UserWarning):
         grid_gross_loss.calculate_national_grid_gross_loss(2015)
+
+
+def test_calculate_national_grid_gross_loss_downloads_raw_eia923_first(monkeypatch):
+    """The raw EIA-923 should be downloaded before PUDL's generation is loaded.
+
+    From 2018, `load_pudl_table` replaces Puerto Rico's generation with data from the
+    raw EIA-923, so loading the generation first fails with a FileNotFoundError if that
+    year's raw files haven't been downloaded yet. The downloads and loaders are
+    replaced with stubs that record the order of the calls, and the calculation stops
+    once the generation is loaded.
+    """
+    calls = []
+
+    class StopCalculation(Exception):
+        """Stops the calculation once the generation is loaded."""
+
+    def load_pudl_table(table_name, **kwargs):
+        calls.append(table_name)
+        if table_name == "out_eia923__monthly_generation_fuel_combined":
+            raise StopCalculation
+        return pd.DataFrame()
+
+    monkeypatch.setattr(grid_gross_loss.load_data, "load_pudl_table", load_pudl_table)
+    monkeypatch.setattr(
+        grid_gross_loss.load_data,
+        "load_eia_international_trade",
+        lambda year: pd.DataFrame(),
+    )
+    monkeypatch.setattr(
+        grid_gross_loss.download_data,
+        "download_eia_electric_power_monthly_trade",
+        lambda: None,
+    )
+    monkeypatch.setattr(
+        grid_gross_loss.download_data,
+        "download_raw_eia923",
+        lambda year: calls.append("download_raw_eia923"),
+    )
+
+    with pytest.raises(StopCalculation):
+        grid_gross_loss.calculate_national_grid_gross_loss(2024)
+
+    assert calls.index("download_raw_eia923") < calls.index(
+        "out_eia923__monthly_generation_fuel_combined"
+    )

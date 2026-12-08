@@ -66,6 +66,11 @@ def calculate_national_grid_gross_loss(year: int) -> pd.DataFrame:
     # Monthly (Form EIA-111)
     download_data.download_eia_electric_power_monthly_trade()
     international_trade = load_data.load_eia_international_trade(year)
+    # EIA's state-level estimates and the sources and dispositions of nonutility plants
+    # aren't in PUDL, so they come from the raw EIA-923. It's downloaded before loading
+    # PUDL's generation, since from 2018 `load_pudl_table` replaces Puerto Rico's
+    # generation with data from the raw EIA-923.
+    download_data.download_raw_eia923(year)
     # net generation by plant comes from PUDL, which OGE supplements with Puerto Rico
     # plants. The EIA-861 tables only cover the 50 states and DC, so these are left out.
     generation_fuel = load_data.load_pudl_table(
@@ -80,9 +85,6 @@ def calculate_national_grid_gross_loss(year: int) -> pd.DataFrame:
         generation_fuel = generation_fuel[
             ~generation_fuel["plant_id_eia"].isin(puerto_rico_plants)
         ]
-    # EIA's state-level estimates and the sources and dispositions of nonutility plants
-    # aren't in PUDL, so they come from the raw EIA-923
-    download_data.download_raw_eia923(year)
     state_fuel_increments = load_data.load_raw_eia923_state_fuel_increments(year)
     source_and_disposition = load_data.load_raw_eia923_source_and_disposition(year)
     grid_supply = calculate_grid_supply(
