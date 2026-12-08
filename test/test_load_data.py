@@ -536,3 +536,171 @@ def test_load_raw_eia860_stack_heights_before_2013():
         "operational_status_code",
         "stack_height_ft",
     ]
+
+
+def test_load_eia_international_trade(monkeypatch, tmp_path):
+    """The U.S. total imports and exports for the year should be read from the annual
+    totals of Electric Power Monthly Table 7.1, not from the monthly values below them,
+    and a year without an annual total should raise an error.
+
+    The table is laid out like EIA's: title rows, a row of group titles (Canada, Mexico,
+    U.S. Total), a row of column names, the annual totals, and then monthly values below
+    a row for each year.
+    """
+    rows = [
+        ["Table 7.1. Electric Power Industry - U.S. Electricity Imports from"]
+        + [None] * 7,
+        ["and Mexico (Megawatthours)"] + [None] * 7,
+        [None, "Canada", None, "Mexico", None, "U.S. Total", None, None],
+        [
+            "Period",
+            "Imports from",
+            "Exports to",
+            "Imports from",
+            "Exports to",
+            "Imports",
+            "Exports",
+            "Net Imports",
+        ],
+        ["Annual Totals"] + [None] * 7,
+        [2016, 65, 3, 7, 4, 72, 7, 65],
+        [2017, 60, 3, 6, 6, 66, 9, 57],
+        ["Year 2017"] + [None] * 7,
+        ["January", 5, 1, 1, 1, 6, 2, 4],
+        ["Source: U.S. Energy Information Administration, Form EIA-111"] + [None] * 7,
+    ]
+    (tmp_path / "eia_electric_power_monthly").mkdir()
+    pd.DataFrame(rows).to_excel(
+        tmp_path / "eia_electric_power_monthly/table_7_01_international_trade.xlsx",
+        header=False,
+        index=False,
+    )
+    monkeypatch.setattr(
+        load_data, "downloads_folder", lambda path: str(tmp_path / path)
+    )
+
+    trade = load_data.load_eia_international_trade(2017)
+
+    assert len(trade) == 1
+    assert trade["report_date"].iloc[0] == pd.Timestamp("2017-01-01")
+    assert trade["international_imports_mwh"].iloc[0] == 66
+    assert trade["international_exports_mwh"].iloc[0] == 9
+    # the annual totals start in 2016, so earlier years aren't available
+    with pytest.raises(ValueError):
+        load_data.load_eia_international_trade(2015)
+
+
+def test_load_raw_eia923_state_fuel_increments(monkeypatch, tmp_path):
+    """Only EIA's state-level estimates (plant ID 99999) should be kept from the raw
+    EIA-923 generation and fuel data, with PUDL's column names, since PUDL already has
+    the plants' own data.
+
+    The table is below a few title rows, has line breaks in its column names, and
+    writes a missing value as ".".
+    """
+    page_1 = pd.DataFrame(
+        {
+            "Plant Id": [3, 99999, 99999],
+            "Plant State": ["TX", "TX", "NM"],
+            "EIA Sector Number": [1, 1, 2],
+            "Reported\nPrime Mover": ["CT", "ST", "PV"],
+            "Reported\nFuel Type Code": ["NG", "BIT", "SUN"],
+            "Net Generation\n(Megawatthours)": [1000.0, 50.0, "."],
+        }
+    )
+    (tmp_path / "eia923/f923_2024").mkdir(parents=True)
+    filepath = (
+        tmp_path / "eia923/f923_2024/EIA923_Schedules_2_3_4_5_M_12_2024_Final.xlsx"
+    )
+    _write_excel_sheets(filepath, {"Page 1 Generation and Fuel Data": (5, page_1)})
+    monkeypatch.setattr(
+        load_data, "find_downloaded_file", lambda directory, pattern: str(filepath)
+    )
+
+    increments = load_data.load_raw_eia923_state_fuel_increments(2024)
+
+    assert list(increments.columns) == [
+        "report_date",
+        "state",
+        "sector_id_eia",
+        "prime_mover_code",
+        "energy_source_code",
+        "net_generation_mwh",
+    ]
+    assert list(increments["state"]) == ["TX", "NM"]
+    assert increments["net_generation_mwh"].iloc[0] == 50.0
+    # "." is a missing value, not zero
+    assert pd.isna(increments["net_generation_mwh"].iloc[1])
+    assert (increments["report_date"] == pd.Timestamp("2024-01-01")).all()
+
+
+def test_load_raw_eia923_source_and_disposition(monkeypatch, tmp_path):
+    """Each nonutility plant's gross generation, incoming electricity, station use and
+    direct use should be loaded from the raw EIA-923 Schedules 6 and 7, with PUDL's
+    column names, without the notes below the table.
+
+    The column names have line breaks and extra spaces, and a missing value is written
+    as ".".
+    """
+    schedules = pd.DataFrame(
+        {
+            "YEAR": [2024, 2024, "NOTE: values are in MWh"],
+            "Utility ID": [10, 11, None],
+            "Sector Code": [7, 5, None],
+            "Plant Code": [100, 101, None],
+            "Plant State": ["OH", None, None],
+            "Gross\n Generation": [300.0, 50.0, None],
+            "Incoming\n Electricity": [200.0, ".", None],
+            "Station_Use": [10.0, 1.0, None],
+            "Direct_Use": [450.0, 20.0, None],
+        }
+    )
+    (tmp_path / "eia923/f923_2024").mkdir(parents=True)
+    filepath = (
+        tmp_path
+        / "eia923/f923_2024/EIA923_Schedules_6_7_NU_SourceNDisposition_2024_Final.xlsx"
+    )
+    _write_excel_sheets(filepath, {"Source_and_disposition": (4, schedules)})
+    monkeypatch.setattr(
+        load_data, "find_downloaded_file", lambda directory, pattern: str(filepath)
+    )
+
+    source_and_disposition = load_data.load_raw_eia923_source_and_disposition(2024)
+
+    assert list(source_and_disposition.columns) == [
+        "report_date",
+        "plant_id_eia",
+        "state",
+        "sector_id_eia",
+        "gross_generation_mwh",
+        "incoming_electricity_mwh",
+        "station_use_mwh",
+        "direct_use_mwh",
+    ]
+    # the note below the table is dropped
+    assert list(source_and_disposition["plant_id_eia"]) == [100, 101]
+    first = source_and_disposition.iloc[0]
+    assert first["gross_generation_mwh"] == 300.0
+    assert first["direct_use_mwh"] == 450.0
+    # "." is a missing value, not zero
+    assert pd.isna(source_and_disposition["incoming_electricity_mwh"].iloc[1])
+    # a plant without a state keeps a blank state, so it can be left out later
+    assert pd.isna(source_and_disposition["state"].iloc[1])
+
+
+def test_is_early_release_year(monkeypatch):
+    """Only the current early release year should use EIA's early release, and only
+    while it's newer than the latest validated year.
+
+    Once the early release year is validated, its final release is used instead.
+    """
+    monkeypatch.setattr(load_data, "current_early_release_year", 2025)
+    monkeypatch.setattr(load_data, "latest_validated_year", 2024)
+    # the newest year, before it's validated
+    assert load_data.is_early_release_year(2025)
+    # a validated year
+    assert not load_data.is_early_release_year(2024)
+
+    monkeypatch.setattr(load_data, "latest_validated_year", 2025)
+    # the newest year, once it's validated
+    assert not load_data.is_early_release_year(2025)
