@@ -13,7 +13,25 @@ As explained in the [eGRID technical support documentation](https://www.epa.gov/
 
 Balancing authorities are assigned to each plant based on plant-level data reported in EIA-860. If a plant is missing a reported BA code, we attempt to infer the ba based on the reported balancing authority name, the reported utility name, and the reported transmission or distribution system owner name, in that order. This mapping is based on [this table](https://github.com/singularity-energy/open-grid-emissions/blob/main/src/oge/reference_tables/utility_name_ba_code_map.csv) which associates the full balancing authority name with the ba_code.
 
-For plants that do not belong to a specific BA, we assign a miscellaneous BA code based on the two-letter state code of the state where the plant is located. For example, many plants in Alaska will be assigned the code “AKMS” and many plants in Hawaii will be assigned a code of “HIMS.” Since no plants in Puerto Rico report a BA, all Puerto Rico plants are assigned the code “PRMS.” For any plants that are associated with a balancing authority that is no longer active, we also replace the retired BA code with a state-based miscellaneous code.
+For plants that do not belong to a specific BA, we assign a miscellaneous BA code based on the two-letter state code of the state where the plant is located. For example, many plants in Alaska will be assigned the code “AKMS.” Since no plants in Puerto Rico report a BA, all Puerto Rico plants are assigned the code “PRMS.” For any plants that are associated with a balancing authority that is no longer active, we also replace the retired BA code with a state-based miscellaneous code.
+
+### Hawaii
+
+The Hawaiian islands' grids are not connected to each other, so each island's grid is balanced on its own by the island's utility. However, EIA only reports one balancing authority in Hawaii, Hawaiian Electric (HECO), and only for some plants on Oahu, Maui, and Hawaii Island. Most Hawaii plants report no BA. Since 2020, the three Hawaiian Electric utilities have operated under the single name Hawaiian Electric, so the reported BA doesn't distinguish between their islands.
+
+OGE therefore assigns every Hawaii plant, for both its commercial and physical BA, to a BA for its island's grid, ignoring the BA reported in EIA-860. These BA codes are defined by OGE, except HECO, which OGE uses for Oahu only:
+
+Island | BA code | Utility
+---|---|---
+Oahu | HECO | Hawaiian Electric Company
+Maui | MECO | Maui Electric Company
+Hawaii Island | HELC | Hawaii Electric Light Company
+Kauai | KIUC | Kauai Island Utility Cooperative
+Molokai and Lanai | HIMS | Maui Electric Company
+
+Maui Electric also serves Molokai and Lanai, each of which has its own grid. These grids are small (in 2024, one plant with 17 MW on Molokai and two plants with 12 MW on Lanai), similar to Alaska's small isolated grids, which also don't have their own BA. So their plants are assigned to the miscellaneous Hawaii BA (HIMS). Niihau and Kahoolawe have no electric utility service.
+
+Each plant is placed on the island whose bounding box, in [this table](https://github.com/singularity-energy/open-grid-emissions/blob/main/src/oge/reference_tables/hawaii_island_ba.csv), contains its coordinates. Plants without coordinates are placed by county where the county is a single island (Honolulu County is Oahu, Hawaii County is Hawaii Island, and Kauai County is Kauai). Maui County includes Maui, Molokai, and Lanai, so Maui County plants without coordinates can't be placed and are also assigned to HIMS.
 
 ## Commercial vs physical balancing authorities
 
