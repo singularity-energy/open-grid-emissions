@@ -63,24 +63,16 @@ NATIONAL_REGION = "united_states"
 def calculate_grid_gross_loss(
     year: int, plant_attributes: pd.DataFrame, eia930_interchange: pd.DataFrame
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Calculates loss ratios and grid gross loss for each interconnection and the U.S.
+    """Calculates grid gross loss for each interconnection and the U.S.
 
-    This is the coordinating function for calculating a loss ratio and grid gross loss
-    for each region:
-    - `loss_ratio`: the losses reported on EIA-861 divided by retail sales, adjusted in
-      two ways. Utilities that file the short form (EIA-861S) are included in EIA's
-      retail sales, but don't report losses, so losses are estimated for the
-      short-form utilities that reported losses in an earlier full-form year, and the
-      sales of the others are left out. Sales that don't travel over the grid are also
-      left out: sales by behind-the-meter providers and customer-sited plants. Energy
-      furnished or consumed without charge, which is also delivered over the grid, is
-      added.
-    - `grid_gross_loss`: the share of electricity entering the grid that is lost before
-      it reaches an end user. It uses the same losses as `loss_ratio`, and divides them
-      by the energy entering the grid: delivered energy, exports, losses and
-      unaccounted electricity, which is net generation plus imports, minus
-      self-supplied direct use (not counting electricity that plants bought from the
-      grid) and customer-sited sales.
+    This is the coordinating function for calculating grid gross loss: the share of
+    electricity entering the grid that is lost before it reaches an end user. The
+    losses are the losses reported on EIA-861, plus estimated losses for utilities that
+    file the short form (EIA-861S), which don't report losses, based on the losses they
+    reported in an earlier full-form year. They're divided by the energy entering the
+    grid: delivered energy, exports, losses and unaccounted electricity, which is net
+    generation plus imports, minus self-supplied direct use (not counting electricity
+    that plants bought from the grid) and customer-sited sales.
 
     The calculation is only supported from 2016, the first year of annual
     international trade totals (from Form EIA-111) in EIA's Electric Power Monthly.
@@ -91,8 +83,8 @@ def calculate_grid_gross_loss(
     record is then assigned to an interconnection (see `assign_interconnections`), and
     the losses, sales and supply are summed for each interconnection. The national
     values are the sum of the interconnections' values (see
-    `aggregate_regions_to_national`), so the two are always consistent. The ratios are
-    then calculated from these totals, for each interconnection and for the U.S.
+    `aggregate_regions_to_national`), so the two are always consistent. Grid gross loss
+    is then calculated from these totals, for each interconnection and for the U.S.
 
     Args:
         year (int): the data year.
@@ -111,7 +103,7 @@ def calculate_grid_gross_loss(
             interconnection's values (one row each), with reported losses, retail sales,
             the electricity supplied to the grid and its components, exports,
             short-form sales and estimated short-form losses, the other components of
-            delivered energy, the loss ratio and grid gross loss.
+            delivered energy, unaccounted electricity and grid gross loss.
     """
     check_grid_gross_loss_year(year)
 
@@ -147,11 +139,12 @@ def calculate_grid_gross_loss(
     # the national values are the sum of the interconnections' values
     national_totals = aggregate_regions_to_national(interconnection_totals)
 
-    ratio_columns = ["loss_ratio", "grid_gross_loss"]
-    national_loss = calculate_loss_ratios(national_totals)
-    validation.check_loss_ratios_are_plausible(national_loss, ratio_columns)
-    interconnection_loss = calculate_loss_ratios(interconnection_totals)
-    validation.check_loss_ratios_are_plausible(interconnection_loss, ratio_columns)
+    national_loss = calculate_grid_gross_loss_from_totals(national_totals)
+    validation.check_loss_ratios_are_plausible(national_loss, ["grid_gross_loss"])
+    interconnection_loss = calculate_grid_gross_loss_from_totals(interconnection_totals)
+    validation.check_loss_ratios_are_plausible(
+        interconnection_loss, ["grid_gross_loss"]
+    )
 
     return national_loss, interconnection_loss
 
@@ -705,7 +698,8 @@ def calculate_grid_supply(
     The supply to the grid is net generation plus international imports, minus
     self-supplied direct use (electricity that commercial and industrial plants
     generate and use themselves, which never enters the grid). The supply itself is
-    calculated from these components in `calculate_loss_ratios`, after they are summed
+    calculated from these components in `calculate_grid_gross_loss_from_totals`, after
+    they are summed
     for each region. This follows the supply side of Table 10 (Supply and disposition
     of electricity) in EIA's State Electricity Profiles, except for direct use:
 
@@ -858,8 +852,8 @@ def calculate_region_totals(
     and adds the components of its supply to the grid.
 
     Every value is a sum, so the regions' totals can be added up to national totals
-    (see `aggregate_regions_to_national`). The ratios are calculated from these totals
-    in `calculate_loss_ratios`.
+    (see `aggregate_regions_to_national`). Grid gross loss is calculated from these
+    totals in `calculate_grid_gross_loss_from_totals`.
 
     Args:
         utility_losses (pd.DataFrame): output of
@@ -966,26 +960,25 @@ def aggregate_regions_to_national(region_totals: pd.DataFrame) -> pd.DataFrame:
     return national
 
 
-def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
-    """Calculates the supply to the grid, loss ratios and grid gross loss from each
-    region's totals.
+def calculate_grid_gross_loss_from_totals(totals: pd.DataFrame) -> pd.DataFrame:
+    """Calculates each region's supply to the grid, losses, delivered energy,
+    unaccounted electricity and grid gross loss from its totals.
 
-    - `loss_ratio` divides reported losses, plus the estimated losses of short-form
-      utilities, by delivered energy: retail sales (including the sales of short-form
-      utilities and EIA's adjustment records), without the sales of short-form utilities
-      without a loss rate, since nothing is known about their losses, and the sales of
-      behind-the-meter providers and customer-sited plants, since they don't travel over
-      the grid. It adds energy furnished without charge and consumed by the respondent
-      without charge, which is delivered over the grid like retail sales. Full-form
-      utilities that left their losses blank, and the rest of EIA's adjustment records,
-      stay in the denominator.
-    - `grid_gross_loss` divides the same losses by the energy entering the grid: the
-      delivered energy in the adjusted ratio's denominator, international exports, the
-      losses, and the rest of the supply to the grid, which isn't accounted for by any
-      of these (`adjusted_unaccounted_mwh`). It starts from the adjusted supply to the
-      grid, which subtracts only self-supplied direct use (see `calculate_grid_supply`).
-      Customer-sited sales are in net generation but never enter the grid, so they're
-      left out of the supply. This makes the denominator equal to the adjusted supply to
+    - `grid_supply_mwh` is net generation plus imports, minus self-supplied direct use
+      (see `calculate_grid_supply`).
+    - `losses_mwh` adds the estimated losses of short-form utilities to the reported
+      losses.
+    - `delivered_energy_mwh` is retail sales (including the sales of short-form
+      utilities and EIA's adjustment records), without the sales of short-form
+      utilities without a loss rate, since nothing is known about their losses, and the
+      sales of behind-the-meter providers and customer-sited plants, since they don't
+      travel over the grid. It adds energy furnished without charge and consumed by the
+      respondent without charge, which is delivered over the grid like retail sales.
+    - `unaccounted_mwh` is the rest of the supply to the grid, which isn't delivered,
+      exported or lost. Customer-sited sales are in net generation but never enter the
+      grid, so they're left out of the supply.
+    - `grid_gross_loss` divides the losses by the energy entering the grid: delivered
+      energy, exports, losses and unaccounted electricity. This equals the supply to
       the grid minus customer-sited sales.
 
     A region's imports from other regions are part of its supply, and its exports to
@@ -999,26 +992,25 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
         pd.DataFrame: one row per `report_date` and `region` with the columns
             `total_energy_losses_mwh`, `sales_mwh`, `net_generation_mwh`,
             `international_imports_mwh`, `interregional_imports_mwh`,
-            `self_supplied_direct_use_mwh`, `adjusted_grid_supply_mwh`,
+            `self_supplied_direct_use_mwh`, `grid_supply_mwh`,
             `international_exports_mwh`, `interregional_exports_mwh`,
             `short_form_sales_mwh`, `short_form_losses_mwh`,
             `short_form_sales_without_loss_rate_mwh`, `behind_the_meter_sales_mwh`,
             `customer_sited_sales_mwh`, `furnished_without_charge_mwh`,
-            `consumed_by_respondent_without_charge_mwh`, `adjusted_losses_mwh`,
-            `delivered_energy_mwh`, `loss_ratio`, `adjusted_unaccounted_mwh` and
-            `grid_gross_loss`.
+            `consumed_by_respondent_without_charge_mwh`, `losses_mwh`,
+            `delivered_energy_mwh`, `unaccounted_mwh` and `grid_gross_loss`.
     """
     totals = totals.copy()
 
     # direct use never enters the grid, so it's subtracted from the supply. A region's
     # imports from other regions enter its grid, like international imports.
     imports = totals["international_imports_mwh"] + totals["interregional_imports_mwh"]
-    totals["adjusted_grid_supply_mwh"] = (
+    totals["grid_supply_mwh"] = (
         totals["net_generation_mwh"] + imports - totals["self_supplied_direct_use_mwh"]
     )
 
     # add the estimated losses of short-form utilities to the reported losses
-    totals["adjusted_losses_mwh"] = (
+    totals["losses_mwh"] = (
         totals["total_energy_losses_mwh"] + totals["short_form_losses_mwh"]
     )
     # energy delivered over the grid leaves out the sales of short-form utilities
@@ -1032,29 +1024,26 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
         + totals["furnished_without_charge_mwh"]
         + totals["consumed_by_respondent_without_charge_mwh"]
     )
-    totals["loss_ratio"] = (
-        totals["adjusted_losses_mwh"] / totals["delivered_energy_mwh"]
-    )
-    # the rest of the adjusted supply to the grid isn't delivered, exported or lost (as
+    # the rest of the supply to the grid isn't delivered, exported or lost (as
     # far as utilities report). Customer-sited sales are in net generation, but they
     # never enter the grid, so they're left out of the supply.
-    totals["adjusted_unaccounted_mwh"] = (
-        totals["adjusted_grid_supply_mwh"]
+    totals["unaccounted_mwh"] = (
+        totals["grid_supply_mwh"]
         - totals["customer_sited_sales_mwh"]
         - totals["delivered_energy_mwh"]
         - totals["international_exports_mwh"]
         - totals["interregional_exports_mwh"]
-        - totals["adjusted_losses_mwh"]
+        - totals["losses_mwh"]
     )
     # grid gross loss is the share of the energy entering the grid that is lost. As in
     # eGRID's calculation, unaccounted electricity is treated as energy that entered the
     # grid but wasn't lost, so it's only added to the denominator.
-    totals["grid_gross_loss"] = totals["adjusted_losses_mwh"] / (
+    totals["grid_gross_loss"] = totals["losses_mwh"] / (
         totals["delivered_energy_mwh"]
         + totals["international_exports_mwh"]
         + totals["interregional_exports_mwh"]
-        + totals["adjusted_losses_mwh"]
-        + totals["adjusted_unaccounted_mwh"]
+        + totals["losses_mwh"]
+        + totals["unaccounted_mwh"]
     )
 
     column_order = [
@@ -1066,7 +1055,7 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
         "international_imports_mwh",
         "interregional_imports_mwh",
         "self_supplied_direct_use_mwh",
-        "adjusted_grid_supply_mwh",
+        "grid_supply_mwh",
         "international_exports_mwh",
         "interregional_exports_mwh",
         "short_form_sales_mwh",
@@ -1076,10 +1065,9 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
         "customer_sited_sales_mwh",
         "furnished_without_charge_mwh",
         "consumed_by_respondent_without_charge_mwh",
-        "adjusted_losses_mwh",
+        "losses_mwh",
         "delivered_energy_mwh",
-        "loss_ratio",
-        "adjusted_unaccounted_mwh",
+        "unaccounted_mwh",
         "grid_gross_loss",
     ]
     totals = totals[column_order]

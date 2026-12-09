@@ -562,50 +562,53 @@ def test_calculate_grid_supply(
     assert result["interregional_exports_mwh"] == 0.0
 
 
-def calculate_loss_ratios(
+def calculate_grid_gross_loss_from_totals(
     utility_losses: pd.DataFrame, supply: pd.DataFrame
 ) -> pd.Series:
-    """Calculates the loss ratios of the only region in the utility and supply tables.
+    """Calculates grid gross loss for the only region in the utility and supply tables.
 
     Args:
         utility_losses (pd.DataFrame): the utility table, with a `region` column.
         supply (pd.DataFrame): output of `grid_supply`.
 
     Returns:
-        pd.Series: the region's row of `calculate_loss_ratios`.
+        pd.Series: the region's row of `calculate_grid_gross_loss_from_totals`.
     """
     totals = grid_gross_loss.calculate_region_totals(utility_losses, supply)
-    return grid_gross_loss.calculate_loss_ratios(totals).iloc[0]
+    return grid_gross_loss.calculate_grid_gross_loss_from_totals(totals).iloc[0]
 
 
-def test_calculate_loss_ratios(sales, short_form, operational_data, customer_sited):
-    """The loss ratio and grid gross loss should be calculated from the utility table
-    and the supply to the grid.
+def test_calculate_grid_gross_loss_from_totals(
+    sales, short_form, operational_data, customer_sited
+):
+    """The supply to the grid, losses, delivered energy, unaccounted electricity and
+    grid gross loss should be calculated from the utility table and the supply to the
+    grid.
 
     - Reported losses are 40 + 10, and retail sales are utility 1 (500), utility 2
       (400), the behind-the-meter provider (100), the short-form utilities (6,500), the
       customer-sited plants (300), the adjustment remainders (200 + 50) and the
       energy-only adjustment (30), for 8,080 MWh.
-    - The loss ratio adds short-form utilities' estimated losses (60 + 50 + 500 + 40 +
-      0 + 0) to reported losses, and divides them by delivered energy, which leaves out
-      the sales of utility 13 (500 MWh), which has no loss rate, and of the
-      behind-the-meter provider (100 MWh) and customer-sited plants (300 MWh), which
-      don't travel over the grid. It adds utility 1's energy furnished (10 MWh) and
-      consumed (20 MWh) without charge, which is delivered over the grid. Utility 2,
-      which left its losses blank, stays in the denominator.
-    - Grid gross loss divides the adjusted losses by the energy entering the grid: the
-      adjusted supply to the grid (net generation plus imports, minus self-supplied
-      direct use of 60) minus customer-sited sales (300), which is the delivered
-      energy, exports, adjusted losses and adjusted unaccounted electricity.
+    - Losses add short-form utilities' estimated losses (60 + 50 + 500 + 40 + 0 + 0) to
+      reported losses.
+    - Delivered energy leaves out the sales of utility 13 (500 MWh), which has no loss
+      rate, and of the behind-the-meter provider (100 MWh) and customer-sited plants
+      (300 MWh), which don't travel over the grid. It adds utility 1's energy furnished
+      (10 MWh) and consumed (20 MWh) without charge, which is delivered over the grid.
+      Utility 2, which left its losses blank, is still included.
+    - Grid gross loss divides the losses by the energy entering the grid: the supply to
+      the grid (net generation plus imports, minus self-supplied direct use of 60)
+      minus customer-sited sales (300), which is the delivered energy, exports, losses
+      and unaccounted electricity.
     """
     utility_losses = combine(sales, short_form, operational_data, customer_sited)
     utility_losses["region"] = grid_gross_loss.NATIONAL_REGION
-    result = calculate_loss_ratios(utility_losses, grid_supply())
+    result = calculate_grid_gross_loss_from_totals(utility_losses, grid_supply())
 
     assert result["total_energy_losses_mwh"] == 50.0
     assert result["sales_mwh"] == 8080.0
-    # the adjusted supply subtracts self-supplied direct use
-    assert result["adjusted_grid_supply_mwh"] == pytest.approx(9140.0)
+    # the supply subtracts self-supplied direct use
+    assert result["grid_supply_mwh"] == pytest.approx(9140.0)
     assert result["international_exports_mwh"] == 100.0
     assert result["short_form_sales_mwh"] == 6500.0
     assert result["short_form_losses_mwh"] == pytest.approx(650.0)
@@ -614,36 +617,35 @@ def test_calculate_loss_ratios(sales, short_form, operational_data, customer_sit
     assert result["customer_sited_sales_mwh"] == 300.0
     assert result["furnished_without_charge_mwh"] == 10.0
     assert result["consumed_by_respondent_without_charge_mwh"] == 20.0
-    assert result["adjusted_losses_mwh"] == pytest.approx(50.0 + 650.0)
+    assert result["losses_mwh"] == pytest.approx(50.0 + 650.0)
     assert result["delivered_energy_mwh"] == pytest.approx(
         8080.0 - 500.0 - 100.0 - 300.0 + 10.0 + 20.0
     )
-    assert result["loss_ratio"] == pytest.approx(700.0 / 7210.0)
-    # adjusted unaccounted is the adjusted supply, minus customer-sited sales,
-    # delivered energy, exports and adjusted losses
-    assert result["adjusted_unaccounted_mwh"] == pytest.approx(
+    # unaccounted is the supply, minus customer-sited sales, delivered energy, exports
+    # and losses
+    assert result["unaccounted_mwh"] == pytest.approx(
         9000.0 + 200.0 - 60.0 - 300.0 - 7210.0 - 100.0 - 700.0
     )
-    # grid gross loss is losses / (adjusted supply - customer-sited sales)
+    # grid gross loss is losses / (supply - customer-sited sales)
     assert result["grid_gross_loss"] == pytest.approx(
         700.0 / (9000.0 + 200.0 - 60.0 - 300.0)
     )
 
 
-def test_calculate_loss_ratios_without_short_form_utilities(
+def test_calculate_grid_gross_loss_from_totals_without_short_form_utilities(
     sales, short_form, operational_data
 ):
     """In a year without short-form utilities, behind-the-meter providers, separate
     customer-sited sales (for example, 2012) or energy furnished or consumed without
-    charge, these totals should be zero rather than blank, so the loss ratio is
-    reported losses divided by retail sales.
+    charge, these totals should be zero rather than blank, so losses are the reported
+    losses and delivered energy is retail sales.
     """
     sales = sales[sales["utility_id_eia"] != 5]
     operational_data["furnished_without_charge_mwh"] = np.nan
     operational_data["consumed_by_respondent_without_charge_mwh"] = np.nan
     utility_losses = combine(sales, short_form.iloc[0:0], operational_data)
     utility_losses["region"] = grid_gross_loss.NATIONAL_REGION
-    result = calculate_loss_ratios(utility_losses, grid_supply())
+    result = calculate_grid_gross_loss_from_totals(utility_losses, grid_supply())
 
     for column in [
         "short_form_sales_mwh",
@@ -655,9 +657,8 @@ def test_calculate_loss_ratios_without_short_form_utilities(
         "consumed_by_respondent_without_charge_mwh",
     ]:
         assert result[column] == 0.0
-    assert result["loss_ratio"] == pytest.approx(
-        result["total_energy_losses_mwh"] / result["sales_mwh"]
-    )
+    assert result["losses_mwh"] == result["total_energy_losses_mwh"]
+    assert result["delivered_energy_mwh"] == result["sales_mwh"]
 
 
 def test_calculate_grid_gross_loss_rejects_early_years():
@@ -761,7 +762,9 @@ def test_calculate_grid_supply_by_region(generation_fuel, source_and_disposition
     assert western["net_generation_mwh"] == pytest.approx(-10.0)
 
 
-def test_calculate_loss_ratios_by_region(sales, short_form, operational_data):
+def test_calculate_grid_gross_loss_from_totals_by_region(
+    sales, short_form, operational_data
+):
     """For a region, imports from other regions should be part of its supply, and
     exports to other regions should be part of the disposition, so they're subtracted
     from unaccounted electricity.
@@ -774,29 +777,23 @@ def test_calculate_loss_ratios_by_region(sales, short_form, operational_data):
     supply = grid_supply(
         interregional_imports_mwh=50.0, interregional_exports_mwh=40.0, region="eastern"
     )
-    result = calculate_loss_ratios(utility_losses, supply)
+    result = calculate_grid_gross_loss_from_totals(utility_losses, supply)
 
     assert result["region"] == "eastern"
-    adjusted_supply = 9000.0 + 200.0 + 50.0 - 60.0
-    assert result["adjusted_grid_supply_mwh"] == pytest.approx(adjusted_supply)
+    supply = 9000.0 + 200.0 + 50.0 - 60.0
+    assert result["grid_supply_mwh"] == pytest.approx(supply)
     # unaccounted electricity subtracts exports to other regions too
-    assert result["adjusted_unaccounted_mwh"] == pytest.approx(
-        adjusted_supply
-        - result["delivered_energy_mwh"]
-        - 100.0
-        - 40.0
-        - result["adjusted_losses_mwh"]
+    assert result["unaccounted_mwh"] == pytest.approx(
+        supply - result["delivered_energy_mwh"] - 100.0 - 40.0 - result["losses_mwh"]
     )
-    # the denominator is still the adjusted supply (with imports from other regions)
-    assert result["grid_gross_loss"] == pytest.approx(
-        result["adjusted_losses_mwh"] / adjusted_supply
-    )
+    # the denominator is still the supply (with imports from other regions)
+    assert result["grid_gross_loss"] == pytest.approx(result["losses_mwh"] / supply)
 
 
 def test_aggregate_regions_to_national(sales, short_form, operational_data):
     """The national values should be the sum of the regions' values, with the flows
-    between regions left out, and the national ratios should be calculated from those
-    sums rather than from the regions' ratios.
+    between regions left out, and national grid gross loss should be calculated from
+    those sums rather than from the regions' grid gross loss.
 
     The same utilities are in the Eastern and Western interconnections. The Western
     interconnection has less net generation (5,000 MWh) and exports 40 MWh to the
@@ -825,10 +822,10 @@ def test_aggregate_regions_to_national(sales, short_form, operational_data):
     )
     unplaced = apply_dtypes(eastern.assign(region=pd.NA, interregional_imports_mwh=0.0))
     region_totals = pd.concat([eastern, western, unplaced], ignore_index=True)
-    regions = grid_gross_loss.calculate_loss_ratios(region_totals)
+    regions = grid_gross_loss.calculate_grid_gross_loss_from_totals(region_totals)
 
     national_totals = grid_gross_loss.aggregate_regions_to_national(region_totals)
-    national = grid_gross_loss.calculate_loss_ratios(national_totals)
+    national = grid_gross_loss.calculate_grid_gross_loss_from_totals(national_totals)
 
     assert len(national) == 1
     result = national.iloc[0]
@@ -839,16 +836,14 @@ def test_aggregate_regions_to_national(sales, short_form, operational_data):
     # the flow between regions is left out nationally
     assert result["interregional_imports_mwh"] == 0.0
     assert result["interregional_exports_mwh"] == 0.0
-    assert result["adjusted_grid_supply_mwh"] == pytest.approx(
-        regions["adjusted_grid_supply_mwh"].sum() - 40.0
-    )
+    national_supply = regions["grid_supply_mwh"].sum() - 40.0
+    assert result["grid_supply_mwh"] == pytest.approx(national_supply)
     # unaccounted electricity adds up, since the flow cancels out
-    assert result["adjusted_unaccounted_mwh"] == pytest.approx(
-        regions["adjusted_unaccounted_mwh"].sum()
-    )
-    # the ratios are calculated from the national totals
-    assert result["loss_ratio"] == pytest.approx(
-        regions["adjusted_losses_mwh"].sum() / regions["delivered_energy_mwh"].sum()
+    assert result["unaccounted_mwh"] == pytest.approx(regions["unaccounted_mwh"].sum())
+    # grid gross loss is calculated from the national totals
+    assert result["grid_gross_loss"] == pytest.approx(
+        regions["losses_mwh"].sum()
+        / (national_supply - regions["customer_sited_sales_mwh"].sum())
     )
 
 
