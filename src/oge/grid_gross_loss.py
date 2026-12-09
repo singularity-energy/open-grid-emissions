@@ -73,22 +73,16 @@ def calculate_grid_gross_loss(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Calculates loss ratios and grid gross loss for each interconnection and the U.S.
 
-    This is the coordinating function for calculating two loss ratios and two versions
-    of grid gross loss for each region:
-    - `eia_loss_ratio`: the ratio that EIA uses to estimate each state's losses in
-      Table 10 (Supply and disposition of electricity) of its State Electricity
-      Profiles, which eGRID uses to calculate grid gross loss. It divides the losses
-      reported on EIA-861 by retail sales.
-    - `egrid_grid_gross_loss`: eGRID's grid gross loss. It divides the same losses by
-      the electricity supplied to the grid (net generation plus imports, minus direct
-      use), which is the denominator eGRID takes from the State Electricity Profiles.
-    - `loss_ratio`: the same ratio, adjusted in two ways. Utilities that file the short
-      form (EIA-861S) are included in EIA's retail sales, but don't report losses, so
-      losses are estimated for the short-form utilities that reported losses in an
-      earlier full-form year, and the sales of the others are left out. Sales that
-      don't travel over the grid are also left out: sales by behind-the-meter providers
-      and customer-sited plants. Energy furnished or consumed without charge, which is
-      also delivered over the grid, is added.
+    This is the coordinating function for calculating a loss ratio and grid gross loss
+    for each region:
+    - `loss_ratio`: the losses reported on EIA-861 divided by retail sales, adjusted in
+      two ways. Utilities that file the short form (EIA-861S) are included in EIA's
+      retail sales, but don't report losses, so losses are estimated for the
+      short-form utilities that reported losses in an earlier full-form year, and the
+      sales of the others are left out. Sales that don't travel over the grid are also
+      left out: sales by behind-the-meter providers and customer-sited plants. Energy
+      furnished or consumed without charge, which is also delivered over the grid, is
+      added.
     - `grid_gross_loss`: the share of electricity entering the grid that is lost before
       it reaches an end user. It uses the same losses as `loss_ratio`, and divides them
       by the energy entering the grid: delivered energy, exports, losses and
@@ -125,7 +119,7 @@ def calculate_grid_gross_loss(
             interconnection's values (one row each), with reported losses, retail sales,
             the electricity supplied to the grid and its components, exports,
             short-form sales and estimated short-form losses, the other components of
-            delivered energy, both loss ratios and both versions of grid gross loss.
+            delivered energy, the loss ratio and grid gross loss.
     """
     check_grid_gross_loss_year(year)
 
@@ -161,12 +155,7 @@ def calculate_grid_gross_loss(
     # the national values are the sum of the interconnections' values
     national_totals = aggregate_regions_to_national(interconnection_totals)
 
-    ratio_columns = [
-        "eia_loss_ratio",
-        "egrid_grid_gross_loss",
-        "loss_ratio",
-        "grid_gross_loss",
-    ]
+    ratio_columns = ["loss_ratio", "grid_gross_loss"]
     national_loss = calculate_loss_ratios(national_totals)
     check_loss_ratios_are_plausible(national_loss, ratio_columns)
     interconnection_loss = calculate_loss_ratios(interconnection_totals)
@@ -804,28 +793,24 @@ def calculate_grid_supply(
     """Calculates the components of the electricity supplied to the grid in each region
     of the 50 states and DC.
 
-    This is the supply side of Table 10 (Supply and disposition of electricity) in
-    EIA's State Electricity Profiles: net generation plus international imports, minus
-    direct use (electricity that commercial and industrial plants generate and use
-    themselves, which never enters the grid). The supply itself is calculated from
-    these components in `calculate_loss_ratios`, after they are summed nationally. Net
-    generation and direct use are calculated the same way as EIA, which reproduces
-    EIA's national values exactly from 2016 to 2024 (except for net generation in 2021,
-    which EIA published before a revision):
+    The supply to the grid is net generation plus international imports, minus
+    self-supplied direct use (electricity that commercial and industrial plants
+    generate and use themselves, which never enters the grid). The supply itself is
+    calculated from these components in `calculate_loss_ratios`, after they are summed
+    for each region. This follows the supply side of Table 10 (Supply and disposition
+    of electricity) in EIA's State Electricity Profiles, except for direct use:
 
     - Net generation includes EIA's state-level estimates (plant ID 99999), which PUDL
-      drops.
+      drops. This reproduces EIA's national net generation exactly from 2016 to 2024
+      (except in 2021, which EIA published before a revision).
     - Plants report all of the electricity used by their manufacturing or service
-      processes as direct use, including purchased electricity, so each plant's direct
-      use is capped at its gross generation.
-
-    It also calculates self-supplied direct use, which OGE uses for grid gross loss:
-    each plant's reported direct use minus the electricity it bought from the grid
-    (incoming electricity), capped at its gross generation. This is the part of direct
-    use the plant generated itself. It is smaller than EIA's direct use for plants that
-    buy electricity, and for batteries that report their charging energy as both
-    incoming electricity and direct use. The adjusted supply to the grid subtracts
-    self-supplied direct use instead of EIA's direct use.
+      processes as direct use, including electricity they bought from the grid
+      (incoming electricity). EIA caps each plant's direct use at its gross generation
+      (see `egrid_comparison.calculate_eia_direct_use`). Self-supplied direct use is
+      capped the same way, but first subtracts the plant's incoming electricity, so
+      it's only the part of direct use the plant generated itself. It is smaller than
+      EIA's direct use for plants that buy electricity, and for batteries that report
+      their charging energy as both incoming electricity and direct use.
 
     Puerto Rico and the other territories are left out, since the EIA-861 tables only
     include the 50 states and DC. Plants without a state in the sources and
@@ -850,47 +835,34 @@ def calculate_grid_supply(
     Returns:
         pd.DataFrame: one row per `report_date` and `region` with
             `net_generation_mwh`, `international_imports_mwh`,
-            `interregional_imports_mwh`, `direct_use_mwh`,
-            `self_supplied_direct_use_mwh`, `international_exports_mwh` and
-            `interregional_exports_mwh`.
+            `interregional_imports_mwh`, `self_supplied_direct_use_mwh`,
+            `international_exports_mwh` and `interregional_exports_mwh`.
     """
     group_columns = ["report_date", "region"]
 
-    # keep the 50 states and DC. The sources and dispositions file leaves the state
-    # blank for some plants (25 of the 33 in 2024 are in Puerto Rico), which EIA leaves
-    # out of its totals.
-    territories = ["PR", "GU", "VI", "AS", "MP"]
-    state_fuel_increments = state_fuel_increments[
-        state_fuel_increments["state"].notna()
-        & ~state_fuel_increments["state"].isin(territories)
-    ]
-    source_and_disposition = source_and_disposition[
-        source_and_disposition["state"].notna()
-        & ~source_and_disposition["state"].isin(territories)
-    ].copy()
+    state_fuel_increments = keep_states_and_dc(state_fuel_increments)
+    source_and_disposition = keep_states_and_dc(source_and_disposition)
 
-    # reported direct use includes purchased electricity, so only count up to the
-    # plant's gross generation, as EIA does. A plant with blank direct use or gross
+    # reported direct use includes electricity the plant bought from the grid, so the
+    # self-supplied part leaves it out, and only counts up to the plant's gross
+    # generation. Without this, a battery that reports its charging energy as both
+    # incoming electricity and direct use would have it subtracted twice, since its net
+    # generation already nets out charging. A blank incoming electricity means the
+    # plant reported none, so it bought none. A plant with blank direct use or gross
     # generation adds nothing to the total.
     gross_generation = source_and_disposition["gross_generation_mwh"].clip(lower=0)
-    reported_direct_use = source_and_disposition["direct_use_mwh"]
-    source_and_disposition["direct_use_mwh"] = np.minimum(
-        reported_direct_use, gross_generation
-    )
-    # the self-supplied part of direct use also leaves out the electricity the plant
-    # bought from the grid. Without this, a battery that reports its charging energy as
-    # both incoming electricity and direct use would have it subtracted twice, since
-    # its net generation already nets out charging. A blank means the plant reported no
-    # incoming electricity, so it bought none.
     purchased_electricity = source_and_disposition["incoming_electricity_mwh"].fillna(
         0.0
     )
     source_and_disposition["self_supplied_direct_use_mwh"] = np.minimum(
-        (reported_direct_use - purchased_electricity).clip(lower=0), gross_generation
+        (source_and_disposition["direct_use_mwh"] - purchased_electricity).clip(
+            lower=0
+        ),
+        gross_generation,
     )
     direct_use = (
         source_and_disposition.groupby(group_columns, dropna=False)[
-            ["direct_use_mwh", "self_supplied_direct_use_mwh"]
+            ["self_supplied_direct_use_mwh"]
         ]
         .sum(min_count=1)
         .reset_index()
@@ -927,7 +899,6 @@ def calculate_grid_supply(
     known_zero_columns = [
         "international_imports_mwh",
         "interregional_imports_mwh",
-        "direct_use_mwh",
         "self_supplied_direct_use_mwh",
         "international_exports_mwh",
         "interregional_exports_mwh",
@@ -940,7 +911,6 @@ def calculate_grid_supply(
             "net_generation_mwh",
             "international_imports_mwh",
             "interregional_imports_mwh",
-            "direct_use_mwh",
             "self_supplied_direct_use_mwh",
             "international_exports_mwh",
             "interregional_exports_mwh",
@@ -950,6 +920,26 @@ def calculate_grid_supply(
     grid_supply = apply_dtypes(grid_supply)
 
     return grid_supply
+
+
+def keep_states_and_dc(df: pd.DataFrame) -> pd.DataFrame:
+    """Keeps the records of the 50 states and DC, which the EIA-861 tables cover.
+
+    Puerto Rico and the other territories are left out. The raw EIA-923 sources and
+    dispositions file also leaves the state blank for some plants (25 of the 33 in
+    2024 are in Puerto Rico), which EIA leaves out of its totals, so records without a
+    state are left out too.
+
+    Args:
+        df (pd.DataFrame): table with a `state` column.
+
+    Returns:
+        pd.DataFrame: the records of `df` in the 50 states and DC.
+    """
+    territories = ["PR", "GU", "VI", "AS", "MP"]
+    df = df[df["state"].notna() & ~df["state"].isin(territories)].copy()
+
+    return df
 
 
 def calculate_region_totals(
@@ -1071,30 +1061,23 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
     """Calculates the supply to the grid, loss ratios and grid gross loss from each
     region's totals.
 
-    - `eia_loss_ratio` divides all reported losses by all retail sales, including the
-      sales of short-form utilities and EIA's adjustment records, as EIA does.
-    - `egrid_grid_gross_loss` divides the same losses by the electricity supplied to
-      the grid (net generation plus imports, minus direct use), which is eGRID's grid
-      gross loss at the national level. In EIA's accounts, the supply equals retail
-      sales, international exports, losses and electricity that EIA reports as
-      "unaccounted" (`unaccounted_mwh`).
-    - `loss_ratio` adds the estimated losses of short-form utilities to the numerator.
-      It leaves the sales of short-form utilities without a loss rate out of the
-      denominator, since nothing is known about their losses, and the sales of
-      behind-the-meter providers and customer-sited plants, since they don't travel
-      over the grid. It adds energy furnished without charge and consumed by the
-      respondent without charge, which is delivered over the grid like retail sales.
-      Full-form utilities that left their losses blank, and the rest of EIA's
-      adjustment records, stay in the denominator.
+    - `loss_ratio` divides reported losses, plus the estimated losses of short-form
+      utilities, by delivered energy: retail sales (including the sales of short-form
+      utilities and EIA's adjustment records), without the sales of short-form utilities
+      without a loss rate, since nothing is known about their losses, and the sales of
+      behind-the-meter providers and customer-sited plants, since they don't travel over
+      the grid. It adds energy furnished without charge and consumed by the respondent
+      without charge, which is delivered over the grid like retail sales. Full-form
+      utilities that left their losses blank, and the rest of EIA's adjustment records,
+      stay in the denominator.
     - `grid_gross_loss` divides the same losses by the energy entering the grid: the
-      delivered energy in the adjusted ratio's denominator, international exports,
-      the losses, and the rest of the supply to the grid, which isn't accounted for by
-      any of these (`adjusted_unaccounted_mwh`). It starts from the adjusted supply to
-      the grid, which subtracts only self-supplied direct use, rather than EIA's direct
-      use, which includes some electricity that plants bought from the grid.
+      delivered energy in the adjusted ratio's denominator, international exports, the
+      losses, and the rest of the supply to the grid, which isn't accounted for by any
+      of these (`adjusted_unaccounted_mwh`). It starts from the adjusted supply to the
+      grid, which subtracts only self-supplied direct use (see `calculate_grid_supply`).
       Customer-sited sales are in net generation but never enter the grid, so they're
-      left out of the supply. This makes the denominator equal to the adjusted supply
-      to the grid minus customer-sited sales.
+      left out of the supply. This makes the denominator equal to the adjusted supply to
+      the grid minus customer-sited sales.
 
     A region's imports from other regions are part of its supply, and its exports to
     other regions are part of its disposition, like international imports and exports.
@@ -1105,12 +1088,10 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
 
     Returns:
         pd.DataFrame: one row per `report_date` and `region` with the columns
-            `total_energy_losses_mwh`, `sales_mwh`, `eia_loss_ratio`,
-            `net_generation_mwh`, `international_imports_mwh`,
-            `interregional_imports_mwh`, `direct_use_mwh`,
-            `self_supplied_direct_use_mwh`, `grid_supply_mwh`,
-            `adjusted_grid_supply_mwh`, `international_exports_mwh`,
-            `interregional_exports_mwh`, `unaccounted_mwh`, `egrid_grid_gross_loss`,
+            `total_energy_losses_mwh`, `sales_mwh`, `net_generation_mwh`,
+            `international_imports_mwh`, `interregional_imports_mwh`,
+            `self_supplied_direct_use_mwh`, `adjusted_grid_supply_mwh`,
+            `international_exports_mwh`, `interregional_exports_mwh`,
             `short_form_sales_mwh`, `short_form_losses_mwh`,
             `short_form_sales_without_loss_rate_mwh`, `behind_the_meter_sales_mwh`,
             `customer_sited_sales_mwh`, `furnished_without_charge_mwh`,
@@ -1119,31 +1100,12 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
             `grid_gross_loss`.
     """
     totals = totals.copy()
-    totals["eia_loss_ratio"] = totals["total_energy_losses_mwh"] / totals["sales_mwh"]
 
     # direct use never enters the grid, so it's subtracted from the supply. A region's
     # imports from other regions enter its grid, like international imports.
     imports = totals["international_imports_mwh"] + totals["interregional_imports_mwh"]
-    totals["grid_supply_mwh"] = (
-        totals["net_generation_mwh"] + imports - totals["direct_use_mwh"]
-    )
-    # OGE's supply only subtracts the direct use that plants generated themselves
     totals["adjusted_grid_supply_mwh"] = (
         totals["net_generation_mwh"] + imports - totals["self_supplied_direct_use_mwh"]
-    )
-
-    # eGRID's grid gross loss divides losses by the electricity supplied to the grid.
-    # On the disposition side, this supply is retail sales, exports, losses and the
-    # electricity that isn't accounted for by any of these.
-    totals["unaccounted_mwh"] = (
-        totals["grid_supply_mwh"]
-        - totals["sales_mwh"]
-        - totals["international_exports_mwh"]
-        - totals["interregional_exports_mwh"]
-        - totals["total_energy_losses_mwh"]
-    )
-    totals["egrid_grid_gross_loss"] = (
-        totals["total_energy_losses_mwh"] / totals["grid_supply_mwh"]
     )
 
     # add the estimated losses of short-form utilities to the reported losses
@@ -1191,18 +1153,13 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
         "region",
         "total_energy_losses_mwh",
         "sales_mwh",
-        "eia_loss_ratio",
         "net_generation_mwh",
         "international_imports_mwh",
         "interregional_imports_mwh",
-        "direct_use_mwh",
         "self_supplied_direct_use_mwh",
-        "grid_supply_mwh",
         "adjusted_grid_supply_mwh",
         "international_exports_mwh",
         "interregional_exports_mwh",
-        "unaccounted_mwh",
-        "egrid_grid_gross_loss",
         "short_form_sales_mwh",
         "short_form_losses_mwh",
         "short_form_sales_without_loss_rate_mwh",

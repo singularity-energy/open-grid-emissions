@@ -439,7 +439,6 @@ def test_combine_sales_and_losses_warns_about_retail_sales_mismatch(
 def grid_supply(
     net_generation_mwh=9000.0,
     international_imports_mwh=200.0,
-    direct_use_mwh=100.0,
     self_supplied_direct_use_mwh=60.0,
     international_exports_mwh=100.0,
     interregional_imports_mwh=0.0,
@@ -451,7 +450,6 @@ def grid_supply(
     Args:
         net_generation_mwh (float, optional): net generation in the year.
         international_imports_mwh (float, optional): imports in the year.
-        direct_use_mwh (float, optional): direct use in the year, as EIA calculates it.
         self_supplied_direct_use_mwh (float, optional): the part of direct use that
             plants generated themselves.
         international_exports_mwh (float, optional): exports in the year.
@@ -472,7 +470,6 @@ def grid_supply(
                 "net_generation_mwh": [net_generation_mwh],
                 "international_imports_mwh": [international_imports_mwh],
                 "interregional_imports_mwh": [interregional_imports_mwh],
-                "direct_use_mwh": [direct_use_mwh],
                 "self_supplied_direct_use_mwh": [self_supplied_direct_use_mwh],
                 "international_exports_mwh": [international_exports_mwh],
                 "interregional_exports_mwh": [interregional_exports_mwh],
@@ -491,14 +488,14 @@ def test_check_loss_ratios_are_plausible_warns_about_blank_ratio(caplog):
     ratios = pd.DataFrame(
         {
             "report_date": pd.to_datetime(["2023-01-01", "2024-01-01"]),
-            "eia_loss_ratio": [0.06, np.nan],
+            "loss_ratio": [0.06, np.nan],
         }
     )
 
     with caplog.at_level(logging.WARNING):
-        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["eia_loss_ratio"])
+        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["loss_ratio"])
     # the blank 2024 ratio is listed
-    assert "1 records have a eia_loss_ratio outside the range 0% to 20% or blank" in (
+    assert "1 records have a loss_ratio outside the range 0% to 20% or blank" in (
         caplog.text
     )
     assert "2024-01-01" in caplog.text
@@ -506,7 +503,7 @@ def test_check_loss_ratios_are_plausible_warns_about_blank_ratio(caplog):
     caplog.clear()
     with caplog.at_level(logging.WARNING):
         grid_gross_loss.check_loss_ratios_are_plausible(
-            ratios, ["eia_loss_ratio"], allow_blank=True
+            ratios, ["loss_ratio"], allow_blank=True
         )
     # it isn't when blank ratios are allowed
     assert "outside the range" not in caplog.text
@@ -527,15 +524,15 @@ def test_check_loss_ratios_are_plausible_warns_about_out_of_range_ratios(caplog)
             "report_date": pd.to_datetime(
                 ["2016-01-01", "2017-01-01", "2018-01-01", "2019-01-01", "2020-01-01"]
             ),
-            "eia_loss_ratio": [-0.01, 0.0, 0.06, 0.2, 0.25],
+            "loss_ratio": [-0.01, 0.0, 0.06, 0.2, 0.25],
         }
     )
 
     with caplog.at_level(logging.WARNING):
-        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["eia_loss_ratio"])
+        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["loss_ratio"])
 
     # only the negative and above-20% ratios are counted
-    assert "2 records have a eia_loss_ratio outside the range" in caplog.text
+    assert "2 records have a loss_ratio outside the range" in caplog.text
     # and listed
     assert "2016-01-01" in caplog.text
     assert "2020-01-01" in caplog.text
@@ -551,12 +548,12 @@ def test_check_loss_ratios_are_plausible_accepts_bounds(caplog):
     ratios = pd.DataFrame(
         {
             "report_date": pd.to_datetime(["2017-01-01", "2019-01-01"]),
-            "eia_loss_ratio": [0.0, 0.2],
+            "loss_ratio": [0.0, 0.2],
         }
     )
 
     with caplog.at_level(logging.WARNING):
-        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["eia_loss_ratio"])
+        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["loss_ratio"])
 
     assert "outside the range" not in caplog.text
 
@@ -611,6 +608,8 @@ def source_and_disposition():
     - Plant 14, a battery, discharges 90 MWh and reports its 100 MWh of charging as
       both incoming electricity and direct use. EIA's direct use counts 90 MWh, but
       none of it is self-supplied.
+
+    EIA's direct use is tested in `test_egrid_comparison.py`.
     """
     return apply_dtypes(
         pd.DataFrame(
@@ -629,15 +628,15 @@ def source_and_disposition():
 def test_calculate_grid_supply(
     generation_fuel, state_fuel_increments, source_and_disposition
 ):
-    """The components of the supply to the grid (net generation, imports and direct
-    use) should be calculated the same way as EIA's State Electricity Profiles.
+    """The components of the supply to the grid (net generation, imports and
+    self-supplied direct use) should be calculated from the plants' data.
 
     - Net generation adds EIA's state-level estimate to the plants' monthly net
-      generation, summed over the year (400 + 600 − 10 + 50).
-    - EIA's direct use caps each plant's direct use at its gross generation (300 +
-      100 + 90).
-    - Self-supplied direct use also leaves out the electricity each plant bought from
-      the grid (250 + 100 + 0), so the battery's charging isn't subtracted twice.
+      generation, summed over the year (400 + 600 − 10 + 50), as EIA's State
+      Electricity Profiles do.
+    - Self-supplied direct use leaves out the electricity each plant bought from the
+      grid, and is capped at its gross generation (250 + 100 + 0), so the battery's
+      charging isn't subtracted twice.
     - Records without a state, or in Puerto Rico, are left out.
     """
     national = grid_gross_loss.NATIONAL_REGION
@@ -663,7 +662,6 @@ def test_calculate_grid_supply(
     assert result["report_date"] == REPORT_DATE
     assert result["region"] == national
     assert result["net_generation_mwh"] == pytest.approx(1040.0)
-    assert result["direct_use_mwh"] == pytest.approx(490.0)
     assert result["self_supplied_direct_use_mwh"] == pytest.approx(350.0)
     assert result["international_imports_mwh"] == pytest.approx(70.0)
     assert result["international_exports_mwh"] == pytest.approx(30.0)
@@ -688,23 +686,20 @@ def calculate_loss_ratios(
 
 
 def test_calculate_loss_ratios(sales, short_form, operational_data, customer_sited):
-    """Both ratios and both versions of grid gross loss should be calculated from the
-    utility table and the supply to the grid.
+    """The loss ratio and grid gross loss should be calculated from the utility table
+    and the supply to the grid.
 
-    - EIA's ratio divides reported losses (40 + 10) by all retail sales: utility 1
-      (500), utility 2 (400), the behind-the-meter provider (100), the short-form
-      utilities (6,500), the customer-sited plants (300), the adjustment remainders
-      (200 + 50) and the energy-only adjustment (30), for 8,080 MWh.
-    - The adjusted ratio adds short-form utilities' estimated losses (60 + 50 + 500 +
-      40 + 0 + 0), and leaves out the sales of utility 13 (500 MWh), which has no loss
-      rate, and of the behind-the-meter provider (100 MWh) and customer-sited plants
-      (300 MWh), which don't travel over the grid. It adds utility 1's energy
-      furnished (10 MWh) and consumed (20 MWh) without charge, which is delivered
-      over the grid. Utility 2, which left its losses blank, stays in the
-      denominator.
-    - eGRID's grid gross loss divides reported losses by the supply to the grid: net
-      generation (9,000) plus imports (200) minus EIA's direct use (100). The rest of
-      the supply after retail sales, exports (100) and losses is unaccounted.
+    - Reported losses are 40 + 10, and retail sales are utility 1 (500), utility 2
+      (400), the behind-the-meter provider (100), the short-form utilities (6,500), the
+      customer-sited plants (300), the adjustment remainders (200 + 50) and the
+      energy-only adjustment (30), for 8,080 MWh.
+    - The loss ratio adds short-form utilities' estimated losses (60 + 50 + 500 + 40 +
+      0 + 0) to reported losses, and divides them by delivered energy, which leaves out
+      the sales of utility 13 (500 MWh), which has no loss rate, and of the
+      behind-the-meter provider (100 MWh) and customer-sited plants (300 MWh), which
+      don't travel over the grid. It adds utility 1's energy furnished (10 MWh) and
+      consumed (20 MWh) without charge, which is delivered over the grid. Utility 2,
+      which left its losses blank, stays in the denominator.
     - Grid gross loss divides the adjusted losses by the energy entering the grid: the
       adjusted supply to the grid (net generation plus imports, minus self-supplied
       direct use of 60) minus customer-sited sales (300), which is the delivered
@@ -716,16 +711,9 @@ def test_calculate_loss_ratios(sales, short_form, operational_data, customer_sit
 
     assert result["total_energy_losses_mwh"] == 50.0
     assert result["sales_mwh"] == 8080.0
-    assert result["eia_loss_ratio"] == pytest.approx(50.0 / 8080.0)
-    # the supply to the grid subtracts EIA's direct use, and the adjusted supply
-    # subtracts self-supplied direct use
-    assert result["grid_supply_mwh"] == pytest.approx(9100.0)
+    # the adjusted supply subtracts self-supplied direct use
     assert result["adjusted_grid_supply_mwh"] == pytest.approx(9140.0)
     assert result["international_exports_mwh"] == 100.0
-    # unaccounted is the supply minus retail sales, exports and losses
-    assert result["unaccounted_mwh"] == pytest.approx(9100.0 - 8080.0 - 100.0 - 50.0)
-    # eGRID's grid gross loss is losses / supply
-    assert result["egrid_grid_gross_loss"] == pytest.approx(50.0 / 9100.0)
     assert result["short_form_sales_mwh"] == 6500.0
     assert result["short_form_losses_mwh"] == pytest.approx(650.0)
     assert result["short_form_sales_without_loss_rate_mwh"] == 500.0
@@ -754,8 +742,8 @@ def test_calculate_loss_ratios_without_short_form_utilities(
 ):
     """In a year without short-form utilities, behind-the-meter providers, separate
     customer-sited sales (for example, 2012) or energy furnished or consumed without
-    charge, these totals should be zero rather than blank, so the adjusted ratio
-    equals EIA's ratio.
+    charge, these totals should be zero rather than blank, so the loss ratio is
+    reported losses divided by retail sales.
     """
     sales = sales[sales["utility_id_eia"] != 5]
     operational_data["furnished_without_charge_mwh"] = np.nan
@@ -774,7 +762,9 @@ def test_calculate_loss_ratios_without_short_form_utilities(
         "consumed_by_respondent_without_charge_mwh",
     ]:
         assert result[column] == 0.0
-    assert result["loss_ratio"] == pytest.approx(result["eia_loss_ratio"])
+    assert result["loss_ratio"] == pytest.approx(
+        result["total_energy_losses_mwh"] / result["sales_mwh"]
+    )
 
 
 def test_calculate_grid_gross_loss_rejects_early_years():
@@ -822,8 +812,8 @@ def test_load_grid_supply_data_downloads_raw_eia923_first(monkeypatch):
 def test_calculate_grid_supply_by_region(generation_fuel, source_and_disposition):
     """The components of the supply should be calculated for each region.
 
-    Plant 1 (1,000 MWh) and plant 10 (an industrial plant with 300 MWh of EIA's direct
-    use and 250 MWh of self-supplied direct use) are in the Eastern interconnection, and
+    Plant 1 (1,000 MWh) and plant 10 (an industrial plant with 250 MWh of
+    self-supplied direct use) are in the Eastern interconnection, and
     plant 2 (−10 MWh) is in the Western interconnection, which has no plants that
     report direct use and no international trade. Those blanks should be zeros, so
     that the Western supply isn't blank.
@@ -864,14 +854,12 @@ def test_calculate_grid_supply_by_region(generation_fuel, source_and_disposition
     eastern = result.loc["eastern"]
     assert eastern["net_generation_mwh"] == pytest.approx(1050.0)
     assert eastern["interregional_imports_mwh"] == pytest.approx(20.0)
-    assert eastern["direct_use_mwh"] == pytest.approx(300.0)
     assert eastern["self_supplied_direct_use_mwh"] == pytest.approx(250.0)
     western = result.loc["western"]
     # no direct use or international trade in the Western interconnection is zero
     for column in [
         "international_imports_mwh",
         "interregional_imports_mwh",
-        "direct_use_mwh",
         "self_supplied_direct_use_mwh",
         "international_exports_mwh",
     ]:
@@ -896,13 +884,9 @@ def test_calculate_loss_ratios_by_region(sales, short_form, operational_data):
     result = calculate_loss_ratios(utility_losses, supply)
 
     assert result["region"] == "eastern"
-    assert result["grid_supply_mwh"] == pytest.approx(9000.0 + 200.0 + 50.0 - 100.0)
     adjusted_supply = 9000.0 + 200.0 + 50.0 - 60.0
     assert result["adjusted_grid_supply_mwh"] == pytest.approx(adjusted_supply)
     # unaccounted electricity subtracts exports to other regions too
-    assert result["unaccounted_mwh"] == pytest.approx(
-        9000.0 + 200.0 + 50.0 - 100.0 - 8080.0 - 100.0 - 40.0 - 50.0
-    )
     assert result["adjusted_unaccounted_mwh"] == pytest.approx(
         adjusted_supply
         - result["delivered_energy_mwh"]
@@ -962,11 +946,10 @@ def test_aggregate_regions_to_national(sales, short_form, operational_data):
     # the flow between regions is left out nationally
     assert result["interregional_imports_mwh"] == 0.0
     assert result["interregional_exports_mwh"] == 0.0
-    assert result["grid_supply_mwh"] == pytest.approx(
-        regions["grid_supply_mwh"].sum() - 40.0
+    assert result["adjusted_grid_supply_mwh"] == pytest.approx(
+        regions["adjusted_grid_supply_mwh"].sum() - 40.0
     )
     # unaccounted electricity adds up, since the flow cancels out
-    assert result["unaccounted_mwh"] == pytest.approx(regions["unaccounted_mwh"].sum())
     assert result["adjusted_unaccounted_mwh"] == pytest.approx(
         regions["adjusted_unaccounted_mwh"].sum()
     )
