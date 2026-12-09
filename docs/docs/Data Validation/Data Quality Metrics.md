@@ -24,6 +24,9 @@ Indicates the percentage of hourly data from each shaping method, including repo
 ### DIBA Imputation Performance / National Imputation Performance
 These two tables indicate report the results of the cross-validation performed for imputing missing wind and solar profiles. Specifically, the tables include the correlation coefficients between the imputed wind and solar profiles for each BA-month and the actual reported profiles for those regions where profiles are available.
 
+### Grid Gross Loss eGRID Comparison
+Compares the national grid gross loss (GGL) that eGRID published for the year with eGRID's GGL recalculated from the same data OGE uses, with eGRID's method. There is one row for each value on eGRID's GGL sheet: estimated losses, total disposition, direct use, and GGL. Each row has the published value, the recalculated value, and their difference in MWh (or as a fraction, for GGL) and as a percentage of the published value. A small difference shows that OGE's data reproduces eGRID's inputs, so that differences between OGE's GGL and eGRID's come from the methods rather than the data (see [Grid Gross Loss](../Methodology/Grid%20Gross%20Loss.md)). eGRID rounds GGL to three decimals from 2019, so a difference in GGL of up to 0.0005 can be rounding alone. This table is only produced for years with an eGRID data file, from 2018. The 2024 and 2025 eGRID data files were produced by Cornerstone, not EPA.
+
 ### Plant Metadata
 Indicates for each subplant-month:
 - the input data source

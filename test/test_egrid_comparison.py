@@ -37,15 +37,17 @@ def source_and_disposition():
 
 @pytest.fixture
 def national_grid_gross_loss():
-    """OGE's national grid gross loss table, with only the columns that eGRID's method
-    uses: 50 MWh of reported losses, 9,000 MWh of net generation and 200 MWh of
+    """OGE's national grid gross loss results, with only the columns that eGRID's
+    method uses: 70 MWh of losses, of which 20 MWh are short-form utilities' estimated
+    losses, so 50 MWh were reported, 9,000 MWh of net generation and 200 MWh of
     international imports.
     """
     return pd.DataFrame(
         {
             "report_date": [REPORT_DATE],
             "region": ["united_states"],
-            "total_energy_losses_mwh": [50.0],
+            "losses_mwh": [70.0],
+            "short_form_losses_mwh": [20.0],
             "net_generation_mwh": [9000.0],
             "international_imports_mwh": [200.0],
         }
@@ -109,7 +111,8 @@ def test_compare_grid_gross_loss_to_egrid(
     # OGE's table has the interconnections first, with much smaller values
     eastern = national_grid_gross_loss.assign(
         region="eastern",
-        total_energy_losses_mwh=1.0,
+        losses_mwh=1.0,
+        short_form_losses_mwh=0.0,
         net_generation_mwh=10.0,
         international_imports_mwh=0.0,
     )
@@ -123,7 +126,6 @@ def test_compare_grid_gross_loss_to_egrid(
             "grid_gross_loss": [0.006, 0.006],
         }
     )
-    monkeypatch.setattr(egrid_comparison.os.path, "exists", lambda path: True)
     monkeypatch.setattr(
         egrid_comparison.load_data,
         "load_egrid_grid_gross_loss",
@@ -150,16 +152,70 @@ def test_compare_grid_gross_loss_to_egrid(
     )
 
 
-def test_compare_grid_gross_loss_to_egrid_without_egrid_file(
-    monkeypatch, national_grid_gross_loss
-):
-    """Years without an eGRID data file (for example, years that eGRID hasn't
-    published yet) should be skipped, rather than stopping the pipeline.
-    """
-    monkeypatch.setattr(egrid_comparison.os.path, "exists", lambda path: False)
+def test_compare_results_to_egrid(monkeypatch, tmp_path, national_grid_gross_loss):
+    """Each comparison should read OGE's results files and be written to the data
+    quality metrics, and comparisons whose results don't exist for the year should be
+    skipped.
 
-    result = egrid_comparison.compare_grid_gross_loss_to_egrid(
-        2023, national_grid_gross_loss
+    - Grid gross loss is read from its results file, and its comparison is written as
+      `grid_gross_loss_egrid_comparison`.
+    - Before grid gross loss is calculated (2015), nothing is read or written.
+
+    The comparison and the writer are replaced with stubs.
+    """
+    (tmp_path / "2023" / "grid_gross_loss").mkdir(parents=True)
+    national_grid_gross_loss.to_csv(
+        tmp_path / "2023" / "grid_gross_loss" / "grid_gross_loss.csv", index=False
+    )
+    compared = []
+    written = []
+    monkeypatch.setattr(egrid_comparison.os.path, "exists", lambda path: True)
+    monkeypatch.setattr(
+        egrid_comparison, "results_folder", lambda path: str(tmp_path / path)
+    )
+    monkeypatch.setattr(
+        egrid_comparison,
+        "compare_grid_gross_loss_to_egrid",
+        lambda year, grid_gross_loss: compared.append(grid_gross_loss) or "comparison",
+    )
+    monkeypatch.setattr(
+        egrid_comparison.output_data,
+        "output_data_quality_metrics",
+        lambda df, file_name, path_prefix, skip_outputs: written.append(
+            (df, file_name, path_prefix)
+        ),
     )
 
-    assert result is None
+    egrid_comparison.compare_results_to_egrid(2023, "2023/")
+    # the results file is read, with its dates
+    assert compared[0]["report_date"].iloc[0] == REPORT_DATE
+    assert compared[0]["losses_mwh"].iloc[0] == 70.0
+    assert written == [("comparison", "grid_gross_loss_egrid_comparison", "2023/")]
+
+    # grid gross loss isn't calculated before 2016, so there's nothing to compare
+    written.clear()
+    egrid_comparison.compare_results_to_egrid(2015, "2015/")
+    assert written == []
+
+
+@pytest.mark.parametrize(
+    "egrid_file_exists, skip_outputs", [(False, False), (True, True)]
+)
+def test_compare_results_to_egrid_skips(monkeypatch, egrid_file_exists, skip_outputs):
+    """Nothing should be compared or written when outputs are skipped, since the
+    results files aren't written, or when the year has no eGRID data file (for example,
+    a year that eGRID hasn't published yet), rather than stopping the pipeline.
+    """
+    written = []
+    monkeypatch.setattr(
+        egrid_comparison.os.path, "exists", lambda path: egrid_file_exists
+    )
+    monkeypatch.setattr(
+        egrid_comparison.output_data,
+        "output_data_quality_metrics",
+        lambda *args: written.append(args),
+    )
+
+    egrid_comparison.compare_results_to_egrid(2024, "2024/", skip_outputs)
+
+    assert written == []
