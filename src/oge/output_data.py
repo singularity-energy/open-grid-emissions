@@ -14,6 +14,7 @@ from oge.column_checks import (
 )
 import oge.validation as validation
 from oge.filepaths import outputs_folder, results_folder, data_folder
+from oge.grid_gross_loss import EARLIEST_GRID_GROSS_LOSS_YEAR
 from oge.helpers import (
     assign_fleet_to_subplant_data,
     flag_missing_hg,
@@ -73,6 +74,27 @@ UNIT_CONVERSIONS = {
 # apply (e.g. the nonbaseload factor of a wind plant), and are rounded to a fixed
 # number of decimals because they are multiplied by generation and emissions
 PLANT_FACTOR_COLUMNS = ["capacity_factor", "nonbaseload_factor"]
+
+# the grid gross loss columns that are published: the values in grid gross loss's
+# formula, and the rest of the balance between the supply and disposition of
+# electricity. Short-form losses are kept to show how much of the losses is
+# estimated
+GRID_GROSS_LOSS_COLUMNS = [
+    "report_date",
+    "region",
+    "net_generation_mwh",
+    "international_imports_mwh",
+    "interregional_imports_mwh",
+    "self_supplied_direct_use_mwh",
+    "customer_sited_sales_mwh",
+    "delivered_energy_mwh",
+    "international_exports_mwh",
+    "interregional_exports_mwh",
+    "losses_mwh",
+    "short_form_losses_mwh",
+    "unaccounted_mwh",
+    "grid_gross_loss",
+]
 
 
 def prepare_files_for_upload(years: list):
@@ -191,6 +213,15 @@ def zip_results_for_s3():
             root_dir=f"{results_folder()}/{year}/data_quality_metrics",
             # base_dir="",
         )
+    # grid gross loss is a single file each year, from its first year
+    for year in range(
+        EARLIEST_GRID_GROSS_LOSS_YEAR,
+        max(latest_validated_year, current_early_release_year) + 1,
+    ):
+        shutil.copy(
+            results_folder(f"{year}/grid_gross_loss/grid_gross_loss.csv"),
+            data_folder(f"s3_upload/grid_gross_loss_{year}.csv"),
+        )
 
 
 def zip_data_for_zenodo(year: int):
@@ -305,6 +336,43 @@ def output_data_quality_metrics(
 
         df.to_csv(
             results_folder(f"{path_prefix}data_quality_metrics/{file_name}.csv"),
+            index=False,
+        )
+
+
+def write_grid_gross_loss_results(
+    grid_gross_loss: pd.DataFrame, path_prefix: str, skip_outputs: bool
+):
+    """Writes grid gross loss and the supply and disposition of electricity it's
+    calculated from, for each interconnection and the U.S., to
+    `results/{path_prefix}grid_gross_loss/grid_gross_loss.csv`.
+
+    Only the columns in `GRID_GROSS_LOSS_COLUMNS` are written: the values in grid
+    gross loss's formula and the rest of the balance between supply and
+    disposition, not the intermediate values that delivered energy and losses are
+    summed from. Every value is in MWh, except grid gross loss, which is a fraction, so there's no
+    separate file in metric units.
+
+    Args:
+        grid_gross_loss (pd.DataFrame): output of
+            `grid_gross_loss.calculate_grid_gross_loss`.
+        path_prefix (str): the year's folder in the results directory.
+        skip_outputs (bool): whether to skip writing the file.
+    """
+    # keep only the published columns, in their published order. A missing column
+    # stays missing, so that `check_columns` rejects the table
+    published_columns = pd.Index(GRID_GROSS_LOSS_COLUMNS).intersection(
+        grid_gross_loss.columns, sort=False
+    )
+    grid_gross_loss = grid_gross_loss.copy()[published_columns]
+    check_columns(grid_gross_loss, "grid_gross_loss")
+    if not skip_outputs:
+        logger.info(
+            f"Exporting grid gross loss to data/results/{path_prefix}grid_gross_loss"
+        )
+        grid_gross_loss = round_table(grid_gross_loss)
+        grid_gross_loss.to_csv(
+            results_folder(f"{path_prefix}grid_gross_loss/grid_gross_loss.csv"),
             index=False,
         )
 

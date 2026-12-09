@@ -669,40 +669,6 @@ def test_calculate_grid_gross_loss_rejects_early_years():
         grid_gross_loss.calculate_grid_gross_loss(2015, pd.DataFrame(), pd.DataFrame())
 
 
-def test_load_grid_supply_data_downloads_raw_eia923_first(monkeypatch):
-    """The raw EIA-923 should be downloaded before PUDL's generation is loaded.
-
-    From 2018, `load_pudl_table` replaces Puerto Rico's generation with data from the
-    raw EIA-923, so loading the generation first fails with a FileNotFoundError if that
-    year's raw files haven't been downloaded yet. The download and the loader are
-    replaced with stubs that record the order of the calls, and loading stops once the
-    generation is loaded.
-    """
-    calls = []
-
-    class StopLoading(Exception):
-        """Stops loading once the generation is loaded."""
-
-    def load_pudl_table(table_name, **kwargs):
-        calls.append(table_name)
-        raise StopLoading
-
-    monkeypatch.setattr(grid_gross_loss.load_data, "load_pudl_table", load_pudl_table)
-    monkeypatch.setattr(
-        grid_gross_loss.download_data,
-        "download_raw_eia923",
-        lambda year: calls.append("download_raw_eia923"),
-    )
-
-    with pytest.raises(StopLoading):
-        grid_gross_loss.load_grid_supply_data(2024)
-
-    assert calls == [
-        "download_raw_eia923",
-        "out_eia923__monthly_generation_fuel_combined",
-    ]
-
-
 def test_calculate_grid_supply_by_region(generation_fuel, source_and_disposition):
     """The components of the supply should be calculated for each region.
 
@@ -1185,29 +1151,6 @@ def test_assign_plant_interconnection(monkeypatch):
     # plants that aren't in the plant attributes table have no region
     assert pd.isna(result.loc[5, "region"])
     assert result.loc[5, "state"] == "AK"
-
-
-def test_load_plant_attributes_rejects_tables_without_interconnection(
-    monkeypatch, tmp_path
-):
-    """A plant attributes table that the data pipeline wrote before plants were
-    assigned to interconnections should be rejected, with a message to rerun the
-    pipeline, rather than putting every plant in no region.
-    """
-    monkeypatch.setattr(
-        grid_gross_loss, "results_folder", lambda path: str(tmp_path / path)
-    )
-    plant_data_folder = tmp_path / "2023" / "plant_data"
-    plant_data_folder.mkdir(parents=True)
-    pd.DataFrame({"plant_id_eia": [1], "ba_code": ["ERCO"]}).to_csv(
-        plant_data_folder / "plant_static_attributes.csv", index=False
-    )
-
-    with pytest.raises(FileNotFoundError, match="interconnection"):
-        grid_gross_loss.load_plant_attributes(2023)
-    # a year the pipeline hasn't run for is rejected too
-    with pytest.raises(FileNotFoundError, match="Run the data pipeline"):
-        grid_gross_loss.load_plant_attributes(2022)
 
 
 def test_allocate_state_fuel_increments(caplog):

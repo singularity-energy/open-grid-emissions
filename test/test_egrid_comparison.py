@@ -102,10 +102,18 @@ def test_compare_grid_gross_loss_to_egrid(
     """eGRID's national values should be compared with the values recalculated from
     OGE's data, for each value on eGRID's grid gross loss sheet.
 
-    eGRID's sheet also has a value for each interconnection, which should be left out,
-    since only the national value is compared. The loaders are replaced with stubs
-    that return the test data.
+    eGRID's sheet and OGE's table also have values for each interconnection, which
+    should be left out, since only the national value is compared. The loaders are
+    replaced with stubs that return the test data.
     """
+    # OGE's table has the interconnections first, with much smaller values
+    eastern = national_grid_gross_loss.assign(
+        region="eastern",
+        total_energy_losses_mwh=1.0,
+        net_generation_mwh=10.0,
+        international_imports_mwh=0.0,
+    )
+    grid_gross_loss = pd.concat([eastern, national_grid_gross_loss], ignore_index=True)
     egrid_loss = pd.DataFrame(
         {
             "region": ["Eastern", "U.S."],
@@ -127,14 +135,12 @@ def test_compare_grid_gross_loss_to_egrid(
         lambda year: source_and_disposition,
     )
 
-    result = egrid_comparison.compare_grid_gross_loss_to_egrid(
-        2023, national_grid_gross_loss
-    )
+    result = egrid_comparison.compare_grid_gross_loss_to_egrid(2023, grid_gross_loss)
 
     assert list(result["value"]) == egrid_comparison.GRID_GROSS_LOSS_VALUES
     assert (result["report_date"] == REPORT_DATE).all()
     result = result.set_index("value")
-    # eGRID's U.S. values are compared, not the interconnections'
+    # the U.S. values are compared, not the interconnections'
     assert result.loc["losses_mwh", "egrid_value"] == 55.0
     assert result.loc["losses_mwh", "recalculated_value"] == 50.0
     assert result.loc["direct_use_mwh", "egrid_value"] == 110.0

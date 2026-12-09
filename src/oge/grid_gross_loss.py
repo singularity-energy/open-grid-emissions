@@ -1,5 +1,3 @@
-import os
-
 import numpy as np
 import pandas as pd
 
@@ -9,7 +7,7 @@ import oge.physics_reconciliation as physics_reconciliation
 import oge.validation as validation
 from oge.column_checks import apply_dtypes
 from oge.constants import earliest_data_year, earliest_hourly_data_year
-from oge.filepaths import outputs_folder, results_folder
+from oge.filepaths import outputs_folder
 from oge.logging_util import get_logger
 
 logger = get_logger(__name__)
@@ -62,7 +60,7 @@ NATIONAL_REGION = "united_states"
 
 def calculate_grid_gross_loss(
     year: int, plant_attributes: pd.DataFrame, eia930_interchange: pd.DataFrame
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+) -> pd.DataFrame:
     """Calculates grid gross loss for each interconnection and the U.S.
 
     This is the coordinating function for calculating grid gross loss: the share of
@@ -90,7 +88,7 @@ def calculate_grid_gross_loss(
         year (int): the data year.
         plant_attributes (pd.DataFrame): the plant attributes table, with the columns
             `plant_id_eia` and `interconnection` (see
-            `helpers.create_plant_attributes_table` and `load_plant_attributes`).
+            `helpers.create_plant_attributes_table`).
         eia930_interchange (pd.DataFrame): hourly EIA-930 interchange between each
             pair of BAs in the year, with start-of-hour timestamps (see
             `load_eia930_interchange`).
@@ -99,20 +97,23 @@ def calculate_grid_gross_loss(
         UserWarning: if `year` is before `EARLIEST_GRID_GROSS_LOSS_YEAR`.
 
     Returns:
-        tuple[pd.DataFrame, pd.DataFrame]: the national values (one row) and each
-            interconnection's values (one row each), with reported losses, retail sales,
-            the electricity supplied to the grid and its components, exports,
-            short-form sales and estimated short-form losses, the other components of
-            delivered energy, unaccounted electricity and grid gross loss.
+        pd.DataFrame: one row for each interconnection, followed by one for the U.S.
+            (`NATIONAL_REGION`), with the supply to the grid and its components,
+            delivered energy and its components, exports, losses (reported and
+            estimated for short-form utilities), unaccounted electricity and grid gross
+            loss (see `calculate_grid_gross_loss_from_totals`).
     """
-    check_grid_gross_loss_year(year)
+    if year < EARLIEST_GRID_GROSS_LOSS_YEAR:
+        raise UserWarning(
+            f"Grid gross loss is only calculated from {EARLIEST_GRID_GROSS_LOSS_YEAR}, "
+            "the first year of annual international trade totals in EIA's Electric "
+            f"Power Monthly, so it can't be calculated for {year}."
+        )
 
     reconciled_sales, operational_data, utility_losses = load_utility_losses(year)
     generation_fuel, state_fuel_increments, source_and_disposition = (
         load_grid_supply_data(year)
     )
-    # international trade comes from EIA's Electric Power Monthly (Form EIA-111)
-    download_data.download_eia_electric_power_monthly_trade()
 
     (
         utility_losses,
@@ -138,62 +139,14 @@ def calculate_grid_gross_loss(
 
     # the national values are the sum of the interconnections' values
     national_totals = aggregate_regions_to_national(interconnection_totals)
-
-    national_loss = calculate_grid_gross_loss_from_totals(national_totals)
-    validation.check_loss_ratios_are_plausible(national_loss, ["grid_gross_loss"])
-    interconnection_loss = calculate_grid_gross_loss_from_totals(interconnection_totals)
-    validation.check_loss_ratios_are_plausible(
-        interconnection_loss, ["grid_gross_loss"]
+    region_totals = pd.concat(
+        [interconnection_totals, national_totals], ignore_index=True
     )
 
-    return national_loss, interconnection_loss
+    grid_gross_loss = calculate_grid_gross_loss_from_totals(region_totals)
+    validation.check_loss_ratios_are_plausible(grid_gross_loss, ["grid_gross_loss"])
 
-
-def check_grid_gross_loss_year(year: int) -> None:
-    """Checks that grid gross loss can be calculated for a year.
-
-    Args:
-        year (int): the data year.
-
-    Raises:
-        UserWarning: if `year` is before `EARLIEST_GRID_GROSS_LOSS_YEAR`.
-    """
-    if year < EARLIEST_GRID_GROSS_LOSS_YEAR:
-        raise UserWarning(
-            f"Grid gross loss is only calculated from {EARLIEST_GRID_GROSS_LOSS_YEAR}, "
-            "the first year of annual international trade totals in EIA's Electric "
-            f"Power Monthly, so it can't be calculated for {year}."
-        )
-
-
-def load_plant_attributes(year: int) -> pd.DataFrame:
-    """Loads the plant attributes table that the data pipeline wrote for a year.
-
-    Args:
-        year (int): the data year.
-
-    Raises:
-        FileNotFoundError: if the data pipeline hasn't written the table for `year`,
-            or wrote it before plants were assigned to interconnections.
-
-    Returns:
-        pd.DataFrame: the plant attributes table (see
-            `helpers.create_plant_attributes_table`).
-    """
-    filepath = results_folder(f"{year}/plant_data/plant_static_attributes.csv")
-    rerun_message = f"Run the data pipeline for {year} to create it."
-    if not os.path.exists(filepath):
-        raise FileNotFoundError(f"{filepath} doesn't exist. {rerun_message}")
-    plant_attributes = pd.read_csv(filepath)
-    if "interconnection" not in plant_attributes.columns:
-        raise FileNotFoundError(
-            f"{filepath} has no interconnection column, since it was written before "
-            f"plants were assigned to interconnections. {rerun_message}"
-        )
-
-    plant_attributes = apply_dtypes(plant_attributes)
-
-    return plant_attributes
+    return grid_gross_loss
 
 
 def load_eia930_interchange(year: int) -> pd.DataFrame:
@@ -312,7 +265,6 @@ def load_utility_losses(
     )
 
     # customer-sited sales aren't in PUDL, so they come from the raw EIA-861
-    download_data.download_raw_eia861(year)
     customer_sited = load_data.load_raw_eia861_customer_sited_sales(year)
 
     reconciled_sales = reconcile_adjustment_sales(sales, short_form, customer_sited)
@@ -338,11 +290,6 @@ def load_grid_supply_data(year: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.Dat
             `load_data.load_raw_eia923_state_fuel_increments`, and the output of
             `load_data.load_raw_eia923_source_and_disposition`.
     """
-    # EIA's state-level estimates and the sources and dispositions of nonutility plants
-    # aren't in PUDL, so they come from the raw EIA-923. It's downloaded before loading
-    # PUDL's generation, since from 2018 `load_pudl_table` replaces Puerto Rico's
-    # generation with data from the raw EIA-923.
-    download_data.download_raw_eia923(year)
     # net generation by plant comes from PUDL, which OGE supplements with Puerto Rico
     # plants. The EIA-861 tables only cover the 50 states and DC, so these are left out.
     generation_fuel = load_data.load_pudl_table(
@@ -362,6 +309,8 @@ def load_grid_supply_data(year: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.Dat
         generation_fuel = generation_fuel[
             ~generation_fuel["plant_id_eia"].isin(puerto_rico_plants)
         ]
+    # EIA's state-level estimates and the sources and dispositions of nonutility plants
+    # aren't in PUDL, so they come from the raw EIA-923
     state_fuel_increments = load_data.load_raw_eia923_state_fuel_increments(year)
     source_and_disposition = load_data.load_raw_eia923_source_and_disposition(year)
 
@@ -990,15 +939,15 @@ def calculate_grid_gross_loss_from_totals(totals: pd.DataFrame) -> pd.DataFrame:
 
     Returns:
         pd.DataFrame: one row per `report_date` and `region` with the columns
-            `total_energy_losses_mwh`, `sales_mwh`, `net_generation_mwh`,
-            `international_imports_mwh`, `interregional_imports_mwh`,
-            `self_supplied_direct_use_mwh`, `grid_supply_mwh`,
-            `international_exports_mwh`, `interregional_exports_mwh`,
-            `short_form_sales_mwh`, `short_form_losses_mwh`,
+            `net_generation_mwh`, `international_imports_mwh`,
+            `interregional_imports_mwh`, `self_supplied_direct_use_mwh`,
+            `grid_supply_mwh`, `sales_mwh`, `short_form_sales_mwh`,
             `short_form_sales_without_loss_rate_mwh`, `behind_the_meter_sales_mwh`,
             `customer_sited_sales_mwh`, `furnished_without_charge_mwh`,
-            `consumed_by_respondent_without_charge_mwh`, `losses_mwh`,
-            `delivered_energy_mwh`, `unaccounted_mwh` and `grid_gross_loss`.
+            `consumed_by_respondent_without_charge_mwh`, `delivered_energy_mwh`,
+            `international_exports_mwh`, `interregional_exports_mwh`,
+            `total_energy_losses_mwh`, `short_form_losses_mwh`, `losses_mwh`,
+            `unaccounted_mwh` and `grid_gross_loss`.
     """
     totals = totals.copy()
 
@@ -1046,27 +995,29 @@ def calculate_grid_gross_loss_from_totals(totals: pd.DataFrame) -> pd.DataFrame:
         + totals["unaccounted_mwh"]
     )
 
+    # the supply to the grid, then each part of its disposition, with the components
+    # of each value before it
     column_order = [
         "report_date",
         "region",
-        "total_energy_losses_mwh",
-        "sales_mwh",
         "net_generation_mwh",
         "international_imports_mwh",
         "interregional_imports_mwh",
         "self_supplied_direct_use_mwh",
         "grid_supply_mwh",
-        "international_exports_mwh",
-        "interregional_exports_mwh",
+        "sales_mwh",
         "short_form_sales_mwh",
-        "short_form_losses_mwh",
         "short_form_sales_without_loss_rate_mwh",
         "behind_the_meter_sales_mwh",
         "customer_sited_sales_mwh",
         "furnished_without_charge_mwh",
         "consumed_by_respondent_without_charge_mwh",
-        "losses_mwh",
         "delivered_energy_mwh",
+        "international_exports_mwh",
+        "interregional_exports_mwh",
+        "total_energy_losses_mwh",
+        "short_form_losses_mwh",
+        "losses_mwh",
         "unaccounted_mwh",
         "grid_gross_loss",
     ]
