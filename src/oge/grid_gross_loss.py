@@ -4,7 +4,6 @@ import numpy as np
 import pandas as pd
 
 import oge.download_data as download_data
-import oge.eia930 as eia930
 import oge.load_data as load_data
 import oge.physics_reconciliation as physics_reconciliation
 import oge.validation as validation
@@ -208,18 +207,16 @@ def load_eia930_interchange(year: int) -> pd.DataFrame:
     """Loads the hourly EIA-930 interchange between each pair of BAs in a year, as the
     data pipeline cleans it.
 
-    From `earliest_hourly_data_year`, the data pipeline adjusts EIA-930's timestamps
-    and reconciles its values (see `eia930.clean_930`), and this loads the reconciled
-    interchange that it wrote. EIA-930 can't be reconciled before July 2018, when it
-    started reporting generation by energy source, so for earlier years the interchange
-    is loaded from PUDL and its timestamps are adjusted the same way, without
-    reconciling it.
+    The data pipeline adjusts EIA-930's timestamps and reconciles its values (see
+    `eia930.clean_930`), and this loads the interchange that it wrote. EIA-930 can only
+    be reconciled from `earliest_hourly_data_year`, so for earlier years this loads
+    the interchange with adjusted timestamps, without reconciling it.
 
     Args:
         year (int): the data year.
 
     Raises:
-        FileNotFoundError: if the data pipeline hasn't written the reconciled EIA-930
+        FileNotFoundError: if the data pipeline hasn't written the cleaned EIA-930
             data for `year`.
 
     Returns:
@@ -228,20 +225,19 @@ def load_eia930_interchange(year: int) -> pd.DataFrame:
             `balancing_authority_code_adjacent_eia` and `interchange_mwh` (positive for
             exports from `balancing_authority_code_eia`).
     """
+    eia930_folder = outputs_folder(f"{year}/eia930/")
     if year >= earliest_hourly_data_year:
-        eia930_folder = outputs_folder(f"{year}/eia930/")
-        if not physics_reconciliation.eia930_tables_exist(eia930_folder, "reconciled"):
-            raise FileNotFoundError(
-                f"The reconciled EIA-930 data for {year} isn't in {eia930_folder}. Run "
-                f"the data pipeline for {year} to create it."
-            )
-        interchange = physics_reconciliation.read_eia930_tables(
-            eia930_folder, "reconciled"
-        ).interchange
+        stage = "reconciled"
     else:
-        interchange = eia930.manual_930_adjust(
-            eia930.load_eia930_balance_data(year)
-        ).interchange
+        stage = "raw"
+    if not physics_reconciliation.eia930_tables_exist(eia930_folder, stage):
+        raise FileNotFoundError(
+            f"The {stage} EIA-930 data for {year} isn't in {eia930_folder}. Run the "
+            f"data pipeline for {year} to create it."
+        )
+    interchange = physics_reconciliation.read_eia930_tables(
+        eia930_folder, stage
+    ).interchange
 
     # the data includes the months before and after the year, which the reconciliation
     # uses

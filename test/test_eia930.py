@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 import oge.consumed as consumed
+import oge.eia930 as eia930
 from oge.consumed import FUEL_TYPE_MAP
 from oge.eia930 import (
     CUTOVER_COLUMNS,
@@ -723,3 +724,33 @@ def test_prepare_eia930_for_shaping_keeps_new_energy_sources_after_cutover():
     assert ("geothermal", march) not in result.index
     # solar with integrated battery storage stays in "solar" without a cutover
     assert result.loc[("solar", march)] == 5.0
+
+
+def test_clean_930_skips_reconciliation_before_2019(monkeypatch, tmp_path):
+    """Before 2019, `clean_930` should write and return the data with adjusted
+    timestamps, without reconciling it, since reconciling it would fail.
+
+    Grid gross loss uses the interchange from 2016, so the pipeline cleans EIA-930 for
+    years that can't be reconciled. Loading, adjusting and writing are replaced with
+    stubs that record the stages written, and reconciling raises an error.
+    """
+    tables = EIA930Tables(pd.DataFrame(), pd.DataFrame(), pd.DataFrame())
+    written = []
+
+    def reconcile_eia930(*args, **kwargs):
+        raise AssertionError("EIA-930 data shouldn't be reconciled before 2019")
+
+    monkeypatch.setattr(eia930, "outputs_folder", lambda folder: str(tmp_path))
+    monkeypatch.setattr(eia930, "load_eia930_balance_data", lambda year: tables)
+    monkeypatch.setattr(eia930, "manual_930_adjust", lambda tables: tables)
+    monkeypatch.setattr(
+        eia930,
+        "write_eia930_tables",
+        lambda tables, folder, stage: written.append(stage),
+    )
+    monkeypatch.setattr(eia930, "reconcile_eia930", reconcile_eia930)
+
+    result = eia930.clean_930(2016, path_prefix="2016/")
+
+    assert result is tables
+    assert written == ["raw"]

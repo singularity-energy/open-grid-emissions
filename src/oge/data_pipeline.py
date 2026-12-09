@@ -40,6 +40,7 @@ from oge.constants import (
 )
 from oge.column_checks import DATA_COLUMNS, HG_DATA_COLUMNS
 from oge.filepaths import downloads_folder, outputs_folder, results_folder
+from oge.grid_gross_loss import EARLIEST_GRID_GROSS_LOSS_YEAR
 from oge.logging_util import get_logger, configure_root_logger
 
 
@@ -555,36 +556,46 @@ def main(args):
     del fleet_data
     gc.collect()
 
-    # 13. Export annual results in the eGRID format
+    # 13. Clean EIA-930 data
     ####################################################################################
-    # this only reads the annual and monthly results written above, so it doesn't
-    # need to wait for the hourly data
-    logger.info("13. Exporting annual results in the eGRID format")
-    output_egrid_file.write_egrid_files(year, path_prefix, args.skip_outputs)
-
-    # calculate hourly outputs for years after 2019
-    if year >= earliest_hourly_data_year:
-        # storage is shaped using its monthly charging and discharging
-        monthly_eia_data_to_shape = (
-            impute_hourly_profiles.add_storage_data_to_monthly_eia_data(
-                monthly_eia_data_to_shape, monthly_storage_data
-            )
-        )
-        # 14. Clean and Reconcile EIA-930 data
-        ################################################################################
-        logger.info("14. Cleaning EIA-930 data")
+    # grid gross loss uses the interchange between BAs from its first year, and hourly
+    # profiles use the reconciled data
+    eia930_folder = outputs_folder(f"{path_prefix}/eia930/")
+    if year >= EARLIEST_GRID_GROSS_LOSS_YEAR or year >= earliest_hourly_data_year:
+        logger.info("13. Cleaning EIA-930 data")
         # Loads, adjusts and reconciles EIA-930 data, and writes each step to
-        # outputs/{path_prefix}/eia930/
-        eia930_folder = outputs_folder(f"{path_prefix}/eia930/")
-        # only reuse the reconciled data if all of its tables were written, in case
-        # a previous run was interrupted
-        if not physics_reconciliation.eia930_tables_exist(eia930_folder, "reconciled"):
+        # outputs/{path_prefix}/eia930/. EIA-930 can only be reconciled from
+        # earliest_hourly_data_year, so earlier years only have the raw data.
+        final_stage = "reconciled" if year >= earliest_hourly_data_year else "raw"
+        # only reuse the cleaned data if all of its tables were written, in case a
+        # previous run was interrupted
+        if not physics_reconciliation.eia930_tables_exist(eia930_folder, final_stage):
             eia930.clean_930(year, path_prefix=path_prefix)
         else:
             logger.info(
                 "Not re-running 930 cleaning. If you'd like to re-run, "
                 f"please delete data/outputs/{path_prefix}/eia930/"
             )
+
+    # 14. Export annual results in the eGRID format
+    ####################################################################################
+    # this only reads the annual and monthly results written above, so it doesn't
+    # need to wait for the hourly data
+    logger.info("14. Exporting annual results in the eGRID format")
+    output_egrid_file.write_egrid_files(year, path_prefix, args.skip_outputs)
+
+    # calculate hourly outputs for years after 2019
+    if year >= earliest_hourly_data_year:
+        # 15. Calculate hourly profiles for monthly EIA data
+        ################################################################################
+        logger.info("15. Estimating hourly profiles for EIA data")
+        # storage is shaped using its monthly charging and discharging
+        monthly_eia_data_to_shape = (
+            impute_hourly_profiles.add_storage_data_to_monthly_eia_data(
+                monthly_eia_data_to_shape, monthly_storage_data
+            )
+        )
+        # the EIA-930 data cleaned in step 13
         eia930_tables = physics_reconciliation.read_eia930_tables(
             eia930_folder, "reconciled"
         )
@@ -606,9 +617,6 @@ def main(args):
         # months with no EIA-930 generation get an imputed profile instead
         eia930_data = eia930.remove_months_with_zero_data(eia930_data)
 
-        # 15. Calculate hourly profiles for monthly EIA data
-        ################################################################################
-        logger.info("15. Estimating hourly profiles for EIA data")
         # discharging and charging profiles for storage
         storage_profiles, other_storage_months = (
             impute_hourly_profiles.calculate_storage_profiles(
