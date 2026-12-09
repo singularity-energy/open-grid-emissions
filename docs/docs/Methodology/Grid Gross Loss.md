@@ -212,7 +212,7 @@ Each state's estimated losses in Table 10 are its retail sales times a single na
 
 ### Reproducing eGRID's national GGL
 
-Applying eGRID2023's formula to the source data (`egrid_grid_gross_loss`), with reported losses only, EIA's direct use, and without leaving out customer-sited sales, reproduces eGRID's national GGL. The table also shows OGE's full method, with its improvements (see [Differences from eGRID2023](#differences-from-egrid2023)):
+Applying eGRID2023's formula to the source data, with reported losses only, EIA's direct use, and without leaving out customer-sited sales, reproduces eGRID's national GGL. The table also shows OGE's full method, with its improvements (see [Differences from eGRID2023](#differences-from-egrid2023)):
 
 | | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 |
 |---|---|---|---|---|---|---|
