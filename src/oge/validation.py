@@ -1350,6 +1350,131 @@ def check_for_complete_monthly_timeseries(
         )
 
 
+# GRID GROSS LOSS VALIDATION FUNCTIONS
+########################################################################################
+
+
+def check_only_withheld_utilities_repeat(operational_data: pd.DataFrame) -> None:
+    """Checks that only withheld utilities have more than one record in a year.
+
+    EIA reports some utilities whose names are withheld under utility ID 88888 (usually
+    a couple of retail marketers in Texas), which can have more than one record in a
+    year. Every other utility should have one record per year, so that summing records
+    by utility and year doesn't combine records that shouldn't be combined.
+
+    Args:
+        operational_data (pd.DataFrame): EIA-861 operational data, with the columns
+            `report_date` and `utility_id_eia`.
+
+    Raises:
+        ValueError: if a utility other than 88888 has more than one record in a year.
+    """
+    record_counts = operational_data.groupby(
+        ["utility_id_eia", "report_date"], dropna=False
+    ).size()
+    repeated = record_counts[record_counts > 1].reset_index(name="records")
+    repeated = repeated[repeated["utility_id_eia"] != 88888]
+    if len(repeated) > 0:
+        raise ValueError(
+            "These utilities have more than one EIA-861 operational data record in a "
+            f"year:\n{repeated.to_string(index=False)}"
+        )
+
+
+def check_adjustment_covers_short_form_and_customer_sited_sales(
+    bundled_adjustment: pd.DataFrame, tolerance_mwh: float
+) -> None:
+    """Warns if short-form and customer-sited sales are larger than EIA's bundled
+    adjustment.
+
+    EIA's bundled adjustment in each state and balancing authority includes the sales
+    of every short-form utility and customer-sited plant there, so it should
+    never be smaller than their total.
+
+    Args:
+        bundled_adjustment (pd.DataFrame): bundled adjustment records merged with
+            short-form and customer-sited sales totals, with the columns `sales_mwh`,
+            `short_form_sales_mwh` and `customer_sited_sales_mwh`.
+        tolerance_mwh (float): differences smaller than this are ignored, since sales
+            can differ by rounding.
+    """
+    shortfall = (
+        bundled_adjustment["short_form_sales_mwh"].fillna(0.0)
+        + bundled_adjustment["customer_sited_sales_mwh"].fillna(0.0)
+        - bundled_adjustment["sales_mwh"].fillna(0.0)
+    )
+    too_large = bundled_adjustment[shortfall > tolerance_mwh]
+    if len(too_large) > 0:
+        logger.warning(
+            "Short-form and customer-sited sales are larger than EIA's bundled "
+            f"adjustment in {len(too_large)} states and balancing authorities:\n"
+            f"{too_large.to_string(index=False)}"
+        )
+
+
+def check_retail_sales_match(
+    utility_losses: pd.DataFrame, tolerance_mwh: float
+) -> None:
+    """Warns if a full-form utility's retail sales differ between the EIA-861 sales
+    table and the operational data.
+
+    The operational data instructions say that retail sales should equal the total
+    sales reported in the sales table (Parts A, B and D).
+
+    Args:
+        utility_losses (pd.DataFrame): sales and operational data by utility, with the
+            columns `sales_record_type`, `sales_mwh` and `retail_sales_mwh`.
+        tolerance_mwh (float): differences smaller than this are ignored, since sales
+            can differ by rounding.
+    """
+    full_form = utility_losses[
+        utility_losses["sales_record_type"].isin(["full_form", "behind_the_meter"])
+    ]
+    difference = full_form["retail_sales_mwh"].fillna(0.0) - full_form[
+        "sales_mwh"
+    ].fillna(0.0)
+    mismatched = full_form[difference.abs() > tolerance_mwh]
+    if len(mismatched) > 0:
+        logger.warning(
+            f"Retail sales differ between the EIA-861 sales table and operational data "
+            f"for {len(mismatched)} utilities (total difference "
+            f"{difference.sum():,.0f} MWh):\n{mismatched.to_string(index=False)}"
+        )
+
+
+def check_loss_ratios_are_plausible(
+    df: pd.DataFrame, ratio_columns: list[str], allow_blank: bool = False
+) -> None:
+    """Warns about loss ratios that are outside the plausible range of 0% to 20%, or
+    blank.
+
+    The same range is used for national and regional ratios and for individual
+    utilities' loss rates. EIA's national ratio (losses / retail sales) was between
+    4.4% and 7.8% from 2001 to 2024, and about 2% of the rates that short-form
+    utilities reported when they filed the full form are above 20% (a few are
+    thousands of times their retail sales).
+
+    Args:
+        df (pd.DataFrame): table of loss ratios, such as national ratios by year or
+            short-form utilities' loss rates.
+        ratio_columns (list[str]): the loss ratio columns to check.
+        allow_blank (bool, optional): whether blank ratios are expected, so they
+            shouldn't be reported. Defaults to False.
+    """
+    low, high = 0.0, 0.2
+    for column in ratio_columns:
+        implausible = df[column].notna() & ~df[column].between(low, high)
+        if not allow_blank:
+            implausible = implausible | df[column].isna()
+        if implausible.any():
+            blank_note = "" if allow_blank else " or blank"
+            logger.warning(
+                f"{implausible.sum()} records have a {column} outside the range "
+                f"{low:.0%} to {high:.0%}{blank_note}:\n"
+                f"{df[implausible].to_string(index=False)}"
+            )
+
+
 # DATA QUALITY METRIC FUNCTIONS
 ########################################################################################
 

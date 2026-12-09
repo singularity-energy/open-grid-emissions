@@ -7,11 +7,11 @@ import oge.download_data as download_data
 import oge.eia930 as eia930
 import oge.load_data as load_data
 import oge.physics_reconciliation as physics_reconciliation
+import oge.validation as validation
 from oge.column_checks import apply_dtypes
 from oge.constants import earliest_data_year, earliest_hourly_data_year
 from oge.filepaths import outputs_folder, results_folder
 from oge.logging_util import get_logger
-from oge.validation import check_totals_are_unchanged
 
 logger = get_logger(__name__)
 
@@ -52,13 +52,6 @@ OPERATIONAL_DATA_COLUMNS = [
 # calculation also relies on EIA including the sales of customer-sited plants in its
 # state-level sales adjustment in EIA-861, which starts in 2013.
 EARLIEST_GRID_GROSS_LOSS_YEAR = 2016
-
-# range of loss ratios (losses / retail sales) that is plausible, used to flag outliers
-# in both the national ratios and individual utilities' loss rates. EIA's national
-# ratio was between 4.4% and 7.8% from 2001 to 2024, and about 2% of the rates that
-# short-form utilities reported when they filed the full form are above 20% (a few are
-# thousands of times their retail sales)
-PLAUSIBLE_LOSS_RATIO_RANGE = (0.0, 0.2)
 
 # retail sales reported in the operational data and the sales table can differ by
 # rounding, so differences smaller than this are ignored
@@ -157,9 +150,9 @@ def calculate_grid_gross_loss(
 
     ratio_columns = ["loss_ratio", "grid_gross_loss"]
     national_loss = calculate_loss_ratios(national_totals)
-    check_loss_ratios_are_plausible(national_loss, ratio_columns)
+    validation.check_loss_ratios_are_plausible(national_loss, ratio_columns)
     interconnection_loss = calculate_loss_ratios(interconnection_totals)
-    check_loss_ratios_are_plausible(interconnection_loss, ratio_columns)
+    validation.check_loss_ratios_are_plausible(interconnection_loss, ratio_columns)
 
     return national_loss, interconnection_loss
 
@@ -291,7 +284,7 @@ def load_utility_losses(
     # some utilities report under code 88888 "Name withheld". This is generally only a
     # couple of retail marketers in Texas, but check that there are no duplicate utility
     # rows for any other utility
-    check_only_withheld_utilities_repeat(operational_data)
+    validation.check_only_withheld_utilities_repeat(operational_data)
     # sum each utility's records in each year, keeping state and NERC region so that
     # the withheld utilities' records (which differ by NERC region) can later be mapped
     # to regions. Records are summed to one per utility where that's needed.
@@ -384,33 +377,6 @@ def load_grid_supply_data(year: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.Dat
     source_and_disposition = load_data.load_raw_eia923_source_and_disposition(year)
 
     return generation_fuel, state_fuel_increments, source_and_disposition
-
-
-def check_only_withheld_utilities_repeat(operational_data: pd.DataFrame) -> None:
-    """Checks that only withheld utilities have more than one record in a year.
-
-    EIA reports some utilities whose names are withheld under utility ID 88888 (usually
-    a couple of retail marketers in Texas), which can have more than one record in a
-    year. Every other utility should have one record per year, so that summing records
-    by utility and year doesn't combine records that shouldn't be combined.
-
-    Args:
-        operational_data (pd.DataFrame): EIA-861 operational data, with the columns
-            `report_date` and `utility_id_eia`.
-
-    Raises:
-        ValueError: if a utility other than 88888 has more than one record in a year.
-    """
-    record_counts = operational_data.groupby(
-        ["utility_id_eia", "report_date"], dropna=False
-    ).size()
-    repeated = record_counts[record_counts > 1].reset_index(name="records")
-    repeated = repeated[repeated["utility_id_eia"] != 88888]
-    if len(repeated) > 0:
-        raise ValueError(
-            "These utilities have more than one EIA-861 operational data record in a "
-            f"year:\n{repeated.to_string(index=False)}"
-        )
 
 
 def reconcile_adjustment_sales(
@@ -519,7 +485,9 @@ def reconcile_adjustment_sales(
     bundled_adjustment = bundled_adjustment.merge(
         customer_sited_totals, on=group_columns, how="outer", validate="1:1"
     )
-    check_adjustment_covers_short_form_and_customer_sited_sales(bundled_adjustment)
+    validation.check_adjustment_covers_short_form_and_customer_sited_sales(
+        bundled_adjustment, RETAIL_SALES_TOLERANCE_MWH
+    )
     # a blank means there are no short-form utilities, customer-sited plants or
     # adjustment there
     bundled_adjustment["sales_mwh"] = (
@@ -588,35 +556,6 @@ def reconcile_adjustment_sales(
     reconciled_sales = apply_dtypes(reconciled_sales)
 
     return reconciled_sales
-
-
-def check_adjustment_covers_short_form_and_customer_sited_sales(
-    bundled_adjustment: pd.DataFrame,
-) -> None:
-    """Warns if short-form and customer-sited sales are larger than EIA's bundled
-    adjustment.
-
-    EIA's bundled adjustment in each state and balancing authority includes the sales
-    of every short-form utility and customer-sited plant there, so it should
-    never be smaller than their total.
-
-    Args:
-        bundled_adjustment (pd.DataFrame): bundled adjustment records merged with
-            short-form and customer-sited sales totals, with the columns `sales_mwh`,
-            `short_form_sales_mwh` and `customer_sited_sales_mwh`.
-    """
-    shortfall = (
-        bundled_adjustment["short_form_sales_mwh"].fillna(0.0)
-        + bundled_adjustment["customer_sited_sales_mwh"].fillna(0.0)
-        - bundled_adjustment["sales_mwh"].fillna(0.0)
-    )
-    too_large = bundled_adjustment[shortfall > RETAIL_SALES_TOLERANCE_MWH]
-    if len(too_large) > 0:
-        logger.warning(
-            "Short-form and customer-sited sales are larger than EIA's bundled "
-            f"adjustment in {len(too_large)} states and balancing authorities:\n"
-            f"{too_large.to_string(index=False)}"
-        )
 
 
 def calculate_most_recent_loss_rates(
@@ -732,7 +671,7 @@ def combine_sales_and_losses(
     full_form_losses["sales_record_type"] = full_form_losses[
         "sales_record_type"
     ].fillna("full_form")
-    check_retail_sales_match(full_form_losses)
+    validation.check_retail_sales_match(full_form_losses, RETAIL_SALES_TOLERANCE_MWH)
     utility_losses = pd.concat(
         [full_form_losses, utility_sales[~is_full_form]], ignore_index=True
     )
@@ -749,39 +688,13 @@ def combine_sales_and_losses(
     utility_losses["estimated_losses_mwh"] = (
         utility_losses["sales_mwh"] * utility_losses["loss_rate"]
     )
-    check_loss_ratios_are_plausible(
+    validation.check_loss_ratios_are_plausible(
         utility_losses[is_short_form], ["loss_rate"], allow_blank=True
     )
 
     utility_losses = apply_dtypes(utility_losses)
 
     return utility_losses
-
-
-def check_retail_sales_match(utility_losses: pd.DataFrame) -> None:
-    """Warns if a full-form utility's retail sales differ between the EIA-861 sales
-    table and the operational data.
-
-    The operational data instructions say that retail sales should equal the total
-    sales reported in the sales table (Parts A, B and D).
-
-    Args:
-        utility_losses (pd.DataFrame): sales and operational data by utility, with the
-            columns `sales_record_type`, `sales_mwh` and `retail_sales_mwh`.
-    """
-    full_form = utility_losses[
-        utility_losses["sales_record_type"].isin(["full_form", "behind_the_meter"])
-    ]
-    difference = full_form["retail_sales_mwh"].fillna(0.0) - full_form[
-        "sales_mwh"
-    ].fillna(0.0)
-    mismatched = full_form[difference.abs() > RETAIL_SALES_TOLERANCE_MWH]
-    if len(mismatched) > 0:
-        logger.warning(
-            f"Retail sales differ between the EIA-861 sales table and operational data "
-            f"for {len(mismatched)} utilities (total difference "
-            f"{difference.sum():,.0f} MWh):\n{mismatched.to_string(index=False)}"
-        )
 
 
 def calculate_grid_supply(
@@ -1180,32 +1093,6 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
     return totals
 
 
-def check_loss_ratios_are_plausible(
-    df: pd.DataFrame, ratio_columns: list[str], allow_blank: bool = False
-) -> None:
-    """Warns about loss ratios that are outside the plausible range, or blank.
-
-    Args:
-        df (pd.DataFrame): table of loss ratios, such as national ratios by year or
-            short-form utilities' loss rates.
-        ratio_columns (list[str]): the loss ratio columns to check.
-        allow_blank (bool, optional): whether blank ratios are expected, so they
-            shouldn't be reported. Defaults to False.
-    """
-    low, high = PLAUSIBLE_LOSS_RATIO_RANGE
-    for column in ratio_columns:
-        implausible = df[column].notna() & ~df[column].between(low, high)
-        if not allow_blank:
-            implausible = implausible | df[column].isna()
-        if implausible.any():
-            blank_note = "" if allow_blank else " or blank"
-            logger.warning(
-                f"{implausible.sum()} records have a {column} outside the range "
-                f"{low:.0%} to {high:.0%}{blank_note}:\n"
-                f"{df[implausible].to_string(index=False)}"
-            )
-
-
 # INTERCONNECTIONS
 #######################################################################################
 
@@ -1444,7 +1331,7 @@ def allocate_utility_losses_to_interconnections(
         allocated["region_share"], axis=0
     )
     allocated = allocated.drop(columns="region_share")
-    check_totals_are_unchanged(
+    validation.check_totals_are_unchanged(
         utility_losses,
         allocated,
         ["sales_mwh"] + value_columns,
@@ -1617,7 +1504,7 @@ def split_by_region_shares(
     if len(split) == 0:
         return df
     split = pd.concat(split, ignore_index=True)
-    check_totals_are_unchanged(
+    validation.check_totals_are_unchanged(
         df,
         split,
         value_columns,

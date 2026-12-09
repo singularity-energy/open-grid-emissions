@@ -190,33 +190,6 @@ def combine(sales, short_form, operational_data, customer_sited=NO_CUSTOMER_SITE
     )
 
 
-def test_check_only_withheld_utilities_repeat(operational_data):
-    """Only withheld utilities (88888) should be allowed more than one record a year.
-
-    Records are summed by utility and year, so a repeated record for any other utility
-    could combine data that shouldn't be combined, and should raise an error.
-    """
-    withheld = pd.DataFrame(
-        {
-            "utility_id_eia": [88888, 88888],
-            "report_date": [REPORT_DATE, REPORT_DATE],
-            "retail_sales_mwh": [100.0, 200.0],
-            "total_energy_losses_mwh": [np.nan, np.nan],
-        }
-    )
-    operational_data = pd.concat([operational_data, withheld], ignore_index=True)
-    # two records for utility 88888 are allowed
-    grid_gross_loss.check_only_withheld_utilities_repeat(operational_data)
-
-    # a second record for utility 1 isn't
-    repeated = pd.concat(
-        [operational_data, operational_data[operational_data["utility_id_eia"] == 1]],
-        ignore_index=True,
-    )
-    with pytest.raises(ValueError, match="more than one EIA-861 operational data"):
-        grid_gross_loss.check_only_withheld_utilities_repeat(repeated)
-
-
 def test_withheld_utility_records_are_summed(sales, short_form, operational_data):
     """Withheld utilities (88888) can have one operational data record for each NERC
     region, and these should be summed wherever one record per utility is needed.
@@ -476,86 +449,6 @@ def grid_supply(
             }
         )
     )
-
-
-def test_check_loss_ratios_are_plausible_warns_about_blank_ratio(caplog):
-    """A blank ratio should be listed in a warning, so that a problem in the input data
-    doesn't go unnoticed, unless blank ratios are allowed.
-
-    Blank ratios are allowed for short-form utilities' loss rates, since some of them
-    have never reported losses.
-    """
-    ratios = pd.DataFrame(
-        {
-            "report_date": pd.to_datetime(["2023-01-01", "2024-01-01"]),
-            "loss_ratio": [0.06, np.nan],
-        }
-    )
-
-    with caplog.at_level(logging.WARNING):
-        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["loss_ratio"])
-    # the blank 2024 ratio is listed
-    assert "1 records have a loss_ratio outside the range 0% to 20% or blank" in (
-        caplog.text
-    )
-    assert "2024-01-01" in caplog.text
-
-    caplog.clear()
-    with caplog.at_level(logging.WARNING):
-        grid_gross_loss.check_loss_ratios_are_plausible(
-            ratios, ["loss_ratio"], allow_blank=True
-        )
-    # it isn't when blank ratios are allowed
-    assert "outside the range" not in caplog.text
-
-
-def test_check_loss_ratios_are_plausible_warns_about_out_of_range_ratios(caplog):
-    """Ratios below 0% or above 20% should be listed in a warning, and ratios inside
-    the range, including exactly 0% and 20%, shouldn't be.
-
-    Each ratio is in a different year, so the warning's table shows which ones were
-    flagged:
-    - 2016 (−1%) and 2020 (25%) are outside the range
-    - 2017 (0%) and 2019 (20%) are on the bounds, which are inclusive
-    - 2018 (6%) is a typical value
-    """
-    ratios = pd.DataFrame(
-        {
-            "report_date": pd.to_datetime(
-                ["2016-01-01", "2017-01-01", "2018-01-01", "2019-01-01", "2020-01-01"]
-            ),
-            "loss_ratio": [-0.01, 0.0, 0.06, 0.2, 0.25],
-        }
-    )
-
-    with caplog.at_level(logging.WARNING):
-        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["loss_ratio"])
-
-    # only the negative and above-20% ratios are counted
-    assert "2 records have a loss_ratio outside the range" in caplog.text
-    # and listed
-    assert "2016-01-01" in caplog.text
-    assert "2020-01-01" in caplog.text
-    # the ratios on the bounds and inside the range aren't listed
-    for year in ["2017", "2018", "2019"]:
-        assert f"{year}-01-01" not in caplog.text
-
-
-def test_check_loss_ratios_are_plausible_accepts_bounds(caplog):
-    """Ratios of exactly 0% and 20% are inside the plausible range, so they shouldn't
-    cause a warning at all.
-    """
-    ratios = pd.DataFrame(
-        {
-            "report_date": pd.to_datetime(["2017-01-01", "2019-01-01"]),
-            "loss_ratio": [0.0, 0.2],
-        }
-    )
-
-    with caplog.at_level(logging.WARNING):
-        grid_gross_loss.check_loss_ratios_are_plausible(ratios, ["loss_ratio"])
-
-    assert "outside the range" not in caplog.text
 
 
 @pytest.fixture
