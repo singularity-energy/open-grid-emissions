@@ -1,17 +1,14 @@
-import os
-
 import numpy as np
 import pandas as pd
 
 import oge.download_data as download_data
-import oge.eia930 as eia930
 import oge.load_data as load_data
 import oge.physics_reconciliation as physics_reconciliation
+import oge.validation as validation
 from oge.column_checks import apply_dtypes
 from oge.constants import earliest_data_year, earliest_hourly_data_year
-from oge.filepaths import outputs_folder, results_folder
+from oge.filepaths import outputs_folder
 from oge.logging_util import get_logger
-from oge.validation import check_totals_are_unchanged
 
 logger = get_logger(__name__)
 
@@ -53,13 +50,6 @@ OPERATIONAL_DATA_COLUMNS = [
 # state-level sales adjustment in EIA-861, which starts in 2013.
 EARLIEST_GRID_GROSS_LOSS_YEAR = 2016
 
-# range of loss ratios (losses / retail sales) that is plausible, used to flag outliers
-# in both the national ratios and individual utilities' loss rates. EIA's national
-# ratio was between 4.4% and 7.8% from 2001 to 2024, and about 2% of the rates that
-# short-form utilities reported when they filed the full form are above 20% (a few are
-# thousands of times their retail sales)
-PLAUSIBLE_LOSS_RATIO_RANGE = (0.0, 0.2)
-
 # retail sales reported in the operational data and the sales table can differ by
 # rounding, so differences smaller than this are ignored
 RETAIL_SALES_TOLERANCE_MWH = 1.0
@@ -70,49 +60,36 @@ NATIONAL_REGION = "united_states"
 
 def calculate_grid_gross_loss(
     year: int, plant_attributes: pd.DataFrame, eia930_interchange: pd.DataFrame
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Calculates loss ratios and grid gross loss for each interconnection and the U.S.
+) -> pd.DataFrame:
+    """Calculates grid gross loss for each interconnection and the U.S.
 
-    This is the coordinating function for calculating two loss ratios and two versions
-    of grid gross loss for each region:
-    - `eia_loss_ratio`: the ratio that EIA uses to estimate each state's losses in
-      Table 10 (Supply and disposition of electricity) of its State Electricity
-      Profiles, which eGRID uses to calculate grid gross loss. It divides the losses
-      reported on EIA-861 by retail sales.
-    - `egrid_grid_gross_loss`: eGRID's grid gross loss. It divides the same losses by
-      the electricity supplied to the grid (net generation plus imports, minus direct
-      use), which is the denominator eGRID takes from the State Electricity Profiles.
-    - `loss_ratio`: the same ratio, adjusted in two ways. Utilities that file the short
-      form (EIA-861S) are included in EIA's retail sales, but don't report losses, so
-      losses are estimated for the short-form utilities that reported losses in an
-      earlier full-form year, and the sales of the others are left out. Sales that
-      don't travel over the grid are also left out: sales by behind-the-meter providers
-      and customer-sited plants. Energy furnished or consumed without charge, which is
-      also delivered over the grid, is added.
-    - `grid_gross_loss`: the share of electricity entering the grid that is lost before
-      it reaches an end user. It uses the same losses as `loss_ratio`, and divides them
-      by the energy entering the grid: delivered energy, exports, losses and
-      unaccounted electricity, which is net generation plus imports, minus
-      self-supplied direct use (not counting electricity that plants bought from the
-      grid) and customer-sited sales.
+    This is the coordinating function for calculating grid gross loss: the share of
+    electricity entering the grid that is lost before it reaches an end user. The
+    losses are the losses reported on EIA-861, plus estimated losses for utilities that
+    file the short form (EIA-861S), which don't report losses, based on the losses they
+    reported in an earlier full-form year. They're divided by the energy entering the
+    grid: delivered energy, exports, losses and unaccounted electricity, which is net
+    generation plus imports, minus self-supplied direct use (not counting electricity
+    that plants bought from the grid) and customer-sited sales.
 
     The calculation is only supported from 2016, the first year of annual
     international trade totals (from Form EIA-111) in EIA's Electric Power Monthly.
 
     The calculation first reconciles the EIA-861 tables (sales, short-form sales,
     customer-sited sales and operational data) into one table with a record for each
-    utility, which shows where each utility's sales and losses come from. Every
-    record is then assigned to an interconnection (see `assign_interconnections`), and
-    the losses, sales and supply are summed for each interconnection. The national
-    values are the sum of the interconnections' values (see
-    `aggregate_regions_to_national`), so the two are always consistent. The ratios are
-    then calculated from these totals, for each interconnection and for the U.S.
+    utility, which shows where each utility's sales and losses come from. Every record
+    is then assigned to an interconnection (see `assign_interconnections`), and the
+    losses, sales and supply are summed for each interconnection. The national values
+    are the sum of the interconnections' values (see
+    `aggregate_interconnections_to_national`), so the two are always consistent. Grid
+    gross loss is then calculated from these totals, for each interconnection and for
+    the U.S.
 
     Args:
         year (int): the data year.
         plant_attributes (pd.DataFrame): the plant attributes table, with the columns
             `plant_id_eia` and `interconnection` (see
-            `helpers.create_plant_attributes_table` and `load_plant_attributes`).
+            `helpers.create_plant_attributes_table`).
         eia930_interchange (pd.DataFrame): hourly EIA-930 interchange between each
             pair of BAs in the year, with start-of-hour timestamps (see
             `load_eia930_interchange`).
@@ -121,20 +98,23 @@ def calculate_grid_gross_loss(
         UserWarning: if `year` is before `EARLIEST_GRID_GROSS_LOSS_YEAR`.
 
     Returns:
-        tuple[pd.DataFrame, pd.DataFrame]: the national values (one row) and each
-            interconnection's values (one row each), with reported losses, retail sales,
-            the electricity supplied to the grid and its components, exports,
-            short-form sales and estimated short-form losses, the other components of
-            delivered energy, both loss ratios and both versions of grid gross loss.
+        pd.DataFrame: one row for each interconnection, followed by one for the U.S.
+            (`NATIONAL_REGION`), with the supply to the grid and its components,
+            delivered energy and its components, exports, losses (reported and
+            estimated for short-form utilities), unaccounted electricity and grid gross
+            loss (see `calculate_grid_gross_loss_from_totals`).
     """
-    check_grid_gross_loss_year(year)
+    if year < EARLIEST_GRID_GROSS_LOSS_YEAR:
+        raise UserWarning(
+            f"Grid gross loss is only calculated from {EARLIEST_GRID_GROSS_LOSS_YEAR}, "
+            "the first year of annual international trade totals in EIA's Electric "
+            f"Power Monthly, so it can't be calculated for {year}."
+        )
 
     reconciled_sales, operational_data, utility_losses = load_utility_losses(year)
     generation_fuel, state_fuel_increments, source_and_disposition = (
         load_grid_supply_data(year)
     )
-    # international trade comes from EIA's Electric Power Monthly (Form EIA-111)
-    download_data.download_eia_electric_power_monthly_trade()
 
     (
         utility_losses,
@@ -156,88 +136,39 @@ def calculate_grid_gross_loss(
     grid_supply = calculate_grid_supply(
         generation_fuel, state_fuel_increments, source_and_disposition, trade
     )
-    interconnection_totals = calculate_region_totals(utility_losses, grid_supply)
+    interconnection_totals = calculate_interconnection_totals(
+        utility_losses, grid_supply
+    )
 
     # the national values are the sum of the interconnections' values
-    national_totals = aggregate_regions_to_national(interconnection_totals)
+    national_totals = aggregate_interconnections_to_national(interconnection_totals)
+    # the results have a row for each interconnection and one for the U.S., so their
+    # key is a more general region
+    interconnection_totals = interconnection_totals.rename(
+        columns={"interconnection": "region"}
+    )
+    totals = pd.concat([interconnection_totals, national_totals], ignore_index=True)
 
-    ratio_columns = [
-        "eia_loss_ratio",
-        "egrid_grid_gross_loss",
-        "loss_ratio",
-        "grid_gross_loss",
-    ]
-    national_loss = calculate_loss_ratios(national_totals)
-    check_loss_ratios_are_plausible(national_loss, ratio_columns)
-    interconnection_loss = calculate_loss_ratios(interconnection_totals)
-    check_loss_ratios_are_plausible(interconnection_loss, ratio_columns)
+    grid_gross_loss = calculate_grid_gross_loss_from_totals(totals)
+    validation.check_loss_ratios_are_plausible(grid_gross_loss, ["grid_gross_loss"])
 
-    return national_loss, interconnection_loss
-
-
-def check_grid_gross_loss_year(year: int) -> None:
-    """Checks that grid gross loss can be calculated for a year.
-
-    Args:
-        year (int): the data year.
-
-    Raises:
-        UserWarning: if `year` is before `EARLIEST_GRID_GROSS_LOSS_YEAR`.
-    """
-    if year < EARLIEST_GRID_GROSS_LOSS_YEAR:
-        raise UserWarning(
-            f"Grid gross loss is only calculated from {EARLIEST_GRID_GROSS_LOSS_YEAR}, "
-            "the first year of annual international trade totals in EIA's Electric "
-            f"Power Monthly, so it can't be calculated for {year}."
-        )
-
-
-def load_plant_attributes(year: int) -> pd.DataFrame:
-    """Loads the plant attributes table that the data pipeline wrote for a year.
-
-    Args:
-        year (int): the data year.
-
-    Raises:
-        FileNotFoundError: if the data pipeline hasn't written the table for `year`,
-            or wrote it before plants were assigned to interconnections.
-
-    Returns:
-        pd.DataFrame: the plant attributes table (see
-            `helpers.create_plant_attributes_table`).
-    """
-    filepath = results_folder(f"{year}/plant_data/plant_static_attributes.csv")
-    rerun_message = f"Run the data pipeline for {year} to create it."
-    if not os.path.exists(filepath):
-        raise FileNotFoundError(f"{filepath} doesn't exist. {rerun_message}")
-    plant_attributes = pd.read_csv(filepath)
-    if "interconnection" not in plant_attributes.columns:
-        raise FileNotFoundError(
-            f"{filepath} has no interconnection column, since it was written before "
-            f"plants were assigned to interconnections. {rerun_message}"
-        )
-
-    plant_attributes = apply_dtypes(plant_attributes)
-
-    return plant_attributes
+    return grid_gross_loss
 
 
 def load_eia930_interchange(year: int) -> pd.DataFrame:
     """Loads the hourly EIA-930 interchange between each pair of BAs in a year, as the
     data pipeline cleans it.
 
-    From `earliest_hourly_data_year`, the data pipeline adjusts EIA-930's timestamps
-    and reconciles its values (see `eia930.clean_930`), and this loads the reconciled
-    interchange that it wrote. EIA-930 can't be reconciled before July 2018, when it
-    started reporting generation by energy source, so for earlier years the interchange
-    is loaded from PUDL and its timestamps are adjusted the same way, without
-    reconciling it.
+    The data pipeline adjusts EIA-930's timestamps and reconciles its values (see
+    `eia930.clean_930`), and this loads the interchange that it wrote. EIA-930 can only
+    be reconciled from `earliest_hourly_data_year`, so for earlier years this loads
+    the interchange with adjusted timestamps, without reconciling it.
 
     Args:
         year (int): the data year.
 
     Raises:
-        FileNotFoundError: if the data pipeline hasn't written the reconciled EIA-930
+        FileNotFoundError: if the data pipeline hasn't written the cleaned EIA-930
             data for `year`.
 
     Returns:
@@ -246,20 +177,19 @@ def load_eia930_interchange(year: int) -> pd.DataFrame:
             `balancing_authority_code_adjacent_eia` and `interchange_mwh` (positive for
             exports from `balancing_authority_code_eia`).
     """
+    eia930_folder = outputs_folder(f"{year}/eia930/")
     if year >= earliest_hourly_data_year:
-        eia930_folder = outputs_folder(f"{year}/eia930/")
-        if not physics_reconciliation.eia930_tables_exist(eia930_folder, "reconciled"):
-            raise FileNotFoundError(
-                f"The reconciled EIA-930 data for {year} isn't in {eia930_folder}. Run "
-                f"the data pipeline for {year} to create it."
-            )
-        interchange = physics_reconciliation.read_eia930_tables(
-            eia930_folder, "reconciled"
-        ).interchange
+        stage = "reconciled"
     else:
-        interchange = eia930.manual_930_adjust(
-            eia930.load_eia930_balance_data(year)
-        ).interchange
+        stage = "raw"
+    if not physics_reconciliation.eia930_tables_exist(eia930_folder, stage):
+        raise FileNotFoundError(
+            f"The {stage} EIA-930 data for {year} isn't in {eia930_folder}. Run the "
+            f"data pipeline for {year} to create it."
+        )
+    interchange = physics_reconciliation.read_eia930_tables(
+        eia930_folder, stage
+    ).interchange
 
     # the data includes the months before and after the year, which the reconciliation
     # uses
@@ -302,10 +232,10 @@ def load_utility_losses(
     # some utilities report under code 88888 "Name withheld". This is generally only a
     # couple of retail marketers in Texas, but check that there are no duplicate utility
     # rows for any other utility
-    check_only_withheld_utilities_repeat(operational_data)
+    validation.check_only_withheld_utilities_repeat(operational_data)
     # sum each utility's records in each year, keeping state and NERC region so that
     # the withheld utilities' records (which differ by NERC region) can later be mapped
-    # to regions. Records are summed to one per utility where that's needed.
+    # to interconnections. Records are summed to one per utility where that's needed.
     operational_data = (
         operational_data.groupby(
             ["utility_id_eia", "report_date", "state", "nerc_region"], dropna=False
@@ -341,7 +271,6 @@ def load_utility_losses(
     )
 
     # customer-sited sales aren't in PUDL, so they come from the raw EIA-861
-    download_data.download_raw_eia861(year)
     customer_sited = load_data.load_raw_eia861_customer_sited_sales(year)
 
     reconciled_sales = reconcile_adjustment_sales(sales, short_form, customer_sited)
@@ -367,11 +296,6 @@ def load_grid_supply_data(year: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.Dat
             `load_data.load_raw_eia923_state_fuel_increments`, and the output of
             `load_data.load_raw_eia923_source_and_disposition`.
     """
-    # EIA's state-level estimates and the sources and dispositions of nonutility plants
-    # aren't in PUDL, so they come from the raw EIA-923. It's downloaded before loading
-    # PUDL's generation, since from 2018 `load_pudl_table` replaces Puerto Rico's
-    # generation with data from the raw EIA-923.
-    download_data.download_raw_eia923(year)
     # net generation by plant comes from PUDL, which OGE supplements with Puerto Rico
     # plants. The EIA-861 tables only cover the 50 states and DC, so these are left out.
     generation_fuel = load_data.load_pudl_table(
@@ -391,37 +315,12 @@ def load_grid_supply_data(year: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.Dat
         generation_fuel = generation_fuel[
             ~generation_fuel["plant_id_eia"].isin(puerto_rico_plants)
         ]
+    # EIA's state-level estimates and the sources and dispositions of nonutility plants
+    # aren't in PUDL, so they come from the raw EIA-923
     state_fuel_increments = load_data.load_raw_eia923_state_fuel_increments(year)
     source_and_disposition = load_data.load_raw_eia923_source_and_disposition(year)
 
     return generation_fuel, state_fuel_increments, source_and_disposition
-
-
-def check_only_withheld_utilities_repeat(operational_data: pd.DataFrame) -> None:
-    """Checks that only withheld utilities have more than one record in a year.
-
-    EIA reports some utilities whose names are withheld under utility ID 88888 (usually
-    a couple of retail marketers in Texas), which can have more than one record in a
-    year. Every other utility should have one record per year, so that summing records
-    by utility and year doesn't combine records that shouldn't be combined.
-
-    Args:
-        operational_data (pd.DataFrame): EIA-861 operational data, with the columns
-            `report_date` and `utility_id_eia`.
-
-    Raises:
-        ValueError: if a utility other than 88888 has more than one record in a year.
-    """
-    record_counts = operational_data.groupby(
-        ["utility_id_eia", "report_date"], dropna=False
-    ).size()
-    repeated = record_counts[record_counts > 1].reset_index(name="records")
-    repeated = repeated[repeated["utility_id_eia"] != 88888]
-    if len(repeated) > 0:
-        raise ValueError(
-            "These utilities have more than one EIA-861 operational data record in a "
-            f"year:\n{repeated.to_string(index=False)}"
-        )
 
 
 def reconcile_adjustment_sales(
@@ -530,7 +429,9 @@ def reconcile_adjustment_sales(
     bundled_adjustment = bundled_adjustment.merge(
         customer_sited_totals, on=group_columns, how="outer", validate="1:1"
     )
-    check_adjustment_covers_short_form_and_customer_sited_sales(bundled_adjustment)
+    validation.check_adjustment_covers_short_form_and_customer_sited_sales(
+        bundled_adjustment, RETAIL_SALES_TOLERANCE_MWH
+    )
     # a blank means there are no short-form utilities, customer-sited plants or
     # adjustment there
     bundled_adjustment["sales_mwh"] = (
@@ -599,35 +500,6 @@ def reconcile_adjustment_sales(
     reconciled_sales = apply_dtypes(reconciled_sales)
 
     return reconciled_sales
-
-
-def check_adjustment_covers_short_form_and_customer_sited_sales(
-    bundled_adjustment: pd.DataFrame,
-) -> None:
-    """Warns if short-form and customer-sited sales are larger than EIA's bundled
-    adjustment.
-
-    EIA's bundled adjustment in each state and balancing authority includes the sales
-    of every short-form utility and customer-sited plant there, so it should
-    never be smaller than their total.
-
-    Args:
-        bundled_adjustment (pd.DataFrame): bundled adjustment records merged with
-            short-form and customer-sited sales totals, with the columns `sales_mwh`,
-            `short_form_sales_mwh` and `customer_sited_sales_mwh`.
-    """
-    shortfall = (
-        bundled_adjustment["short_form_sales_mwh"].fillna(0.0)
-        + bundled_adjustment["customer_sited_sales_mwh"].fillna(0.0)
-        - bundled_adjustment["sales_mwh"].fillna(0.0)
-    )
-    too_large = bundled_adjustment[shortfall > RETAIL_SALES_TOLERANCE_MWH]
-    if len(too_large) > 0:
-        logger.warning(
-            "Short-form and customer-sited sales are larger than EIA's bundled "
-            f"adjustment in {len(too_large)} states and balancing authorities:\n"
-            f"{too_large.to_string(index=False)}"
-        )
 
 
 def calculate_most_recent_loss_rates(
@@ -743,7 +615,7 @@ def combine_sales_and_losses(
     full_form_losses["sales_record_type"] = full_form_losses[
         "sales_record_type"
     ].fillna("full_form")
-    check_retail_sales_match(full_form_losses)
+    validation.check_retail_sales_match(full_form_losses, RETAIL_SALES_TOLERANCE_MWH)
     utility_losses = pd.concat(
         [full_form_losses, utility_sales[~is_full_form]], ignore_index=True
     )
@@ -760,7 +632,7 @@ def combine_sales_and_losses(
     utility_losses["estimated_losses_mwh"] = (
         utility_losses["sales_mwh"] * utility_losses["loss_rate"]
     )
-    check_loss_ratios_are_plausible(
+    validation.check_loss_ratios_are_plausible(
         utility_losses[is_short_form], ["loss_rate"], allow_blank=True
     )
 
@@ -769,128 +641,89 @@ def combine_sales_and_losses(
     return utility_losses
 
 
-def check_retail_sales_match(utility_losses: pd.DataFrame) -> None:
-    """Warns if a full-form utility's retail sales differ between the EIA-861 sales
-    table and the operational data.
-
-    The operational data instructions say that retail sales should equal the total
-    sales reported in the sales table (Parts A, B and D).
-
-    Args:
-        utility_losses (pd.DataFrame): sales and operational data by utility, with the
-            columns `sales_record_type`, `sales_mwh` and `retail_sales_mwh`.
-    """
-    full_form = utility_losses[
-        utility_losses["sales_record_type"].isin(["full_form", "behind_the_meter"])
-    ]
-    difference = full_form["retail_sales_mwh"].fillna(0.0) - full_form[
-        "sales_mwh"
-    ].fillna(0.0)
-    mismatched = full_form[difference.abs() > RETAIL_SALES_TOLERANCE_MWH]
-    if len(mismatched) > 0:
-        logger.warning(
-            f"Retail sales differ between the EIA-861 sales table and operational data "
-            f"for {len(mismatched)} utilities (total difference "
-            f"{difference.sum():,.0f} MWh):\n{mismatched.to_string(index=False)}"
-        )
-
-
 def calculate_grid_supply(
     generation_fuel: pd.DataFrame,
     state_fuel_increments: pd.DataFrame,
     source_and_disposition: pd.DataFrame,
     trade: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Calculates the components of the electricity supplied to the grid in each region
-    of the 50 states and DC.
+    """Calculates the components of the electricity supplied to the grid in each
+    interconnection of the 50 states and DC.
 
-    This is the supply side of Table 10 (Supply and disposition of electricity) in
-    EIA's State Electricity Profiles: net generation plus international imports, minus
-    direct use (electricity that commercial and industrial plants generate and use
-    themselves, which never enters the grid). The supply itself is calculated from
-    these components in `calculate_loss_ratios`, after they are summed nationally. Net
-    generation and direct use are calculated the same way as EIA, which reproduces
-    EIA's national values exactly from 2016 to 2024 (except for net generation in 2021,
-    which EIA published before a revision):
+    The supply to the grid is net generation plus international imports, minus
+    self-supplied direct use (electricity that commercial and industrial plants generate
+    and use themselves, which never enters the grid). The supply itself is calculated
+    from these components in `calculate_grid_gross_loss_from_totals`, after they are
+    summed for each interconnection. This follows the supply side of Table 10 (Supply
+    and disposition of electricity) in EIA's State Electricity Profiles, except for
+    direct use:
 
     - Net generation includes EIA's state-level estimates (plant ID 99999), which PUDL
-      drops.
+      drops. This reproduces EIA's national net generation exactly from 2016 to 2024
+      (except in 2021, which EIA published before a revision).
     - Plants report all of the electricity used by their manufacturing or service
-      processes as direct use, including purchased electricity, so each plant's direct
-      use is capped at its gross generation.
-
-    It also calculates self-supplied direct use, which OGE uses for grid gross loss:
-    each plant's reported direct use minus the electricity it bought from the grid
-    (incoming electricity), capped at its gross generation. This is the part of direct
-    use the plant generated itself. It is smaller than EIA's direct use for plants that
-    buy electricity, and for batteries that report their charging energy as both
-    incoming electricity and direct use. The adjusted supply to the grid subtracts
-    self-supplied direct use instead of EIA's direct use.
+      processes as direct use, including electricity they bought from the grid
+      (incoming electricity). EIA caps each plant's direct use at its gross generation
+      (see `egrid_comparison.calculate_eia_direct_use`). Self-supplied direct use is
+      capped the same way, but first subtracts the plant's incoming electricity, so
+      it's only the part of direct use the plant generated itself. It is smaller than
+      EIA's direct use for plants that buy electricity, and for batteries that report
+      their charging energy as both incoming electricity and direct use.
 
     Puerto Rico and the other territories are left out, since the EIA-861 tables only
     include the 50 states and DC. Plants without a state in the sources and
     dispositions file (mostly in Puerto Rico) are also left out, as EIA does.
 
-    Each region's imports from other regions (`interregional_imports_mwh`) are part of
-    its supply.
+    Each interconnection's imports from other interconnections
+    (`interregional_imports_mwh`) are part of its supply.
 
     Args:
         generation_fuel (pd.DataFrame): monthly net generation by plant from PUDL's
             `out_eia923__monthly_generation_fuel_combined`, for the 50 states and DC
-            only, with the columns `report_date`, `region` and `net_generation_mwh`.
+            only, with the columns `report_date`, `interconnection` and
+            `net_generation_mwh`.
         state_fuel_increments (pd.DataFrame): output of
-            `load_data.load_raw_eia923_state_fuel_increments`, with a `region` column.
+            `load_data.load_raw_eia923_state_fuel_increments`, with an `interconnection`
+            column.
         source_and_disposition (pd.DataFrame): output of
-            `load_data.load_raw_eia923_source_and_disposition`, with a `region` column.
-        trade (pd.DataFrame): each region's imports and exports, with the columns
-            `report_date`, `region`, `international_imports_mwh`,
+            `load_data.load_raw_eia923_source_and_disposition`, with an
+            `interconnection` column.
+        trade (pd.DataFrame): each interconnection's imports and exports, with the
+            columns `report_date`, `interconnection`, `international_imports_mwh`,
             `interregional_imports_mwh`, `international_exports_mwh` and
             `interregional_exports_mwh`.
 
     Returns:
-        pd.DataFrame: one row per `report_date` and `region` with
+        pd.DataFrame: one row per `report_date` and `interconnection` with
             `net_generation_mwh`, `international_imports_mwh`,
-            `interregional_imports_mwh`, `direct_use_mwh`,
-            `self_supplied_direct_use_mwh`, `international_exports_mwh` and
-            `interregional_exports_mwh`.
+            `interregional_imports_mwh`, `self_supplied_direct_use_mwh`,
+            `international_exports_mwh` and `interregional_exports_mwh`.
     """
-    group_columns = ["report_date", "region"]
+    group_columns = ["report_date", "interconnection"]
 
-    # keep the 50 states and DC. The sources and dispositions file leaves the state
-    # blank for some plants (25 of the 33 in 2024 are in Puerto Rico), which EIA leaves
-    # out of its totals.
-    territories = ["PR", "GU", "VI", "AS", "MP"]
-    state_fuel_increments = state_fuel_increments[
-        state_fuel_increments["state"].notna()
-        & ~state_fuel_increments["state"].isin(territories)
-    ]
-    source_and_disposition = source_and_disposition[
-        source_and_disposition["state"].notna()
-        & ~source_and_disposition["state"].isin(territories)
-    ].copy()
+    state_fuel_increments = keep_states_and_dc(state_fuel_increments)
+    source_and_disposition = keep_states_and_dc(source_and_disposition)
 
-    # reported direct use includes purchased electricity, so only count up to the
-    # plant's gross generation, as EIA does. A plant with blank direct use or gross
+    # reported direct use includes electricity the plant bought from the grid, so the
+    # self-supplied part leaves it out, and only counts up to the plant's gross
+    # generation. Without this, a battery that reports its charging energy as both
+    # incoming electricity and direct use would have it subtracted twice, since its net
+    # generation already nets out charging. A blank incoming electricity means the
+    # plant reported none, so it bought none. A plant with blank direct use or gross
     # generation adds nothing to the total.
     gross_generation = source_and_disposition["gross_generation_mwh"].clip(lower=0)
-    reported_direct_use = source_and_disposition["direct_use_mwh"]
-    source_and_disposition["direct_use_mwh"] = np.minimum(
-        reported_direct_use, gross_generation
-    )
-    # the self-supplied part of direct use also leaves out the electricity the plant
-    # bought from the grid. Without this, a battery that reports its charging energy as
-    # both incoming electricity and direct use would have it subtracted twice, since
-    # its net generation already nets out charging. A blank means the plant reported no
-    # incoming electricity, so it bought none.
     purchased_electricity = source_and_disposition["incoming_electricity_mwh"].fillna(
         0.0
     )
     source_and_disposition["self_supplied_direct_use_mwh"] = np.minimum(
-        (reported_direct_use - purchased_electricity).clip(lower=0), gross_generation
+        (source_and_disposition["direct_use_mwh"] - purchased_electricity).clip(
+            lower=0
+        ),
+        gross_generation,
     )
     direct_use = (
         source_and_disposition.groupby(group_columns, dropna=False)[
-            ["direct_use_mwh", "self_supplied_direct_use_mwh"]
+            ["self_supplied_direct_use_mwh"]
         ]
         .sum(min_count=1)
         .reset_index()
@@ -921,13 +754,12 @@ def calculate_grid_supply(
         direct_use, on=group_columns, how="outer", validate="1:1"
     )
 
-    # a region is blank in a table when it has none of that table's values: no trade
-    # across its borders, or no plants that report direct use. So these are known to
-    # be zero.
+    # an interconnection is blank in a table when it has none of that table's values: no
+    # trade across its borders, or no plants that report direct use. So these are known
+    # to be zero.
     known_zero_columns = [
         "international_imports_mwh",
         "interregional_imports_mwh",
-        "direct_use_mwh",
         "self_supplied_direct_use_mwh",
         "international_exports_mwh",
         "interregional_exports_mwh",
@@ -940,7 +772,6 @@ def calculate_grid_supply(
             "net_generation_mwh",
             "international_imports_mwh",
             "interregional_imports_mwh",
-            "direct_use_mwh",
             "self_supplied_direct_use_mwh",
             "international_exports_mwh",
             "interregional_exports_mwh",
@@ -952,15 +783,35 @@ def calculate_grid_supply(
     return grid_supply
 
 
-def calculate_region_totals(
+def keep_states_and_dc(df: pd.DataFrame) -> pd.DataFrame:
+    """Keeps the records of the 50 states and DC, which the EIA-861 tables cover.
+
+    Puerto Rico and the other territories are left out. The raw EIA-923 sources and
+    dispositions file also leaves the state blank for some plants (25 of the 33 in
+    2024 are in Puerto Rico), which EIA leaves out of its totals, so records without a
+    state are left out too.
+
+    Args:
+        df (pd.DataFrame): table with a `state` column.
+
+    Returns:
+        pd.DataFrame: the records of `df` in the 50 states and DC.
+    """
+    territories = ["PR", "GU", "VI", "AS", "MP"]
+    df = df[df["state"].notna() & ~df["state"].isin(territories)].copy()
+
+    return df
+
+
+def calculate_interconnection_totals(
     utility_losses: pd.DataFrame, grid_supply: pd.DataFrame
 ) -> pd.DataFrame:
-    """Sums each region's losses, sales and the other components of delivered energy,
-    and adds the components of its supply to the grid.
+    """Sums each interconnection's losses, sales and the other components of delivered
+    energy, and adds the components of its supply to the grid.
 
-    Every value is a sum, so the regions' totals can be added up to national totals
-    (see `aggregate_regions_to_national`). The ratios are calculated from these totals
-    in `calculate_loss_ratios`.
+    Every value is a sum, so the interconnections' totals can be added up to national
+    totals (see `aggregate_interconnections_to_national`). Grid gross loss is calculated
+    from these totals in `calculate_grid_gross_loss_from_totals`.
 
     Args:
         utility_losses (pd.DataFrame): output of
@@ -968,7 +819,7 @@ def calculate_region_totals(
         grid_supply (pd.DataFrame): output of `calculate_grid_supply`.
 
     Returns:
-        pd.DataFrame: one row per `report_date` and `region` with the columns
+        pd.DataFrame: one row per `report_date` and `interconnection` with the columns
             `total_energy_losses_mwh`, `sales_mwh`, `short_form_sales_mwh`,
             `short_form_losses_mwh`, `short_form_sales_without_loss_rate_mwh`,
             `behind_the_meter_sales_mwh`, `customer_sited_sales_mwh`,
@@ -976,7 +827,7 @@ def calculate_region_totals(
             `consumed_by_respondent_without_charge_mwh` and the columns of
             `grid_supply`.
     """
-    group_columns = ["report_date", "region"]
+    group_columns = ["report_date", "interconnection"]
     utility_losses = utility_losses.copy()
     is_short_form = utility_losses["sales_record_type"] == "short_form"
     utility_losses["short_form_sales_mwh"] = utility_losses["sales_mwh"].where(
@@ -1022,8 +873,8 @@ def calculate_region_totals(
     ]
     totals[adjustment_columns] = totals[adjustment_columns].fillna(0.0)
 
-    # a region that is only in the supply (for example, one with only international
-    # trade) is kept, so that its supply isn't dropped
+    # an interconnection that is only in the supply (for example, one with only
+    # international trade) is kept, so that its supply isn't dropped
     totals = totals.merge(grid_supply, on=group_columns, how="outer", validate="1:1")
 
     totals = apply_dtypes(totals)
@@ -1031,16 +882,20 @@ def calculate_region_totals(
     return totals
 
 
-def aggregate_regions_to_national(region_totals: pd.DataFrame) -> pd.DataFrame:
-    """Sums the regions' totals to national totals.
+def aggregate_interconnections_to_national(
+    interconnection_totals: pd.DataFrame,
+) -> pd.DataFrame:
+    """Sums the interconnections' totals to national totals.
 
-    Records that couldn't be placed in a region (whose region is blank) are part of
-    the national totals. The flows between regions are within the U.S., so nationally
-    they are zero: every flow is one region's export and another region's import, so
-    leaving both out keeps the national supply and disposition balanced.
+    Records that couldn't be placed in an interconnection (whose interconnection is
+    blank) are part of the national totals. The flows between interconnections are
+    within the U.S., so nationally they are zero: every flow is one interconnection's
+    export and another interconnection's import, so leaving both out keeps the national
+    supply and disposition balanced.
 
     Args:
-        region_totals (pd.DataFrame): output of `calculate_region_totals`.
+        interconnection_totals (pd.DataFrame): output of
+            `calculate_interconnection_totals`.
 
     Returns:
         pd.DataFrame: one row per `report_date`, with `region` set to
@@ -1048,106 +903,78 @@ def aggregate_regions_to_national(region_totals: pd.DataFrame) -> pd.DataFrame:
     """
     value_columns = [
         column
-        for column in region_totals.columns
-        if column not in ["report_date", "region"]
+        for column in interconnection_totals.columns
+        if column not in ["report_date", "interconnection"]
     ]
     national = (
-        region_totals.groupby("report_date", dropna=False)[value_columns]
+        interconnection_totals.groupby("report_date", dropna=False)[value_columns]
         .sum(min_count=1)
         .reset_index()
     )
     national.insert(1, "region", NATIONAL_REGION)
-    # the flows between regions are within the U.S.
+    # the flows between interconnections are within the U.S.
     national["interregional_imports_mwh"] = 0.0
     national["interregional_exports_mwh"] = 0.0
-    national = national[region_totals.columns]
+    national = national[["report_date", "region"] + value_columns]
 
     national = apply_dtypes(national)
 
     return national
 
 
-def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
-    """Calculates the supply to the grid, loss ratios and grid gross loss from each
-    region's totals.
+def calculate_grid_gross_loss_from_totals(totals: pd.DataFrame) -> pd.DataFrame:
+    """Calculates each region's supply to the grid, losses, delivered energy,
+    unaccounted electricity and grid gross loss from its totals.
 
-    - `eia_loss_ratio` divides all reported losses by all retail sales, including the
-      sales of short-form utilities and EIA's adjustment records, as EIA does.
-    - `egrid_grid_gross_loss` divides the same losses by the electricity supplied to
-      the grid (net generation plus imports, minus direct use), which is eGRID's grid
-      gross loss at the national level. In EIA's accounts, the supply equals retail
-      sales, international exports, losses and electricity that EIA reports as
-      "unaccounted" (`unaccounted_mwh`).
-    - `loss_ratio` adds the estimated losses of short-form utilities to the numerator.
-      It leaves the sales of short-form utilities without a loss rate out of the
-      denominator, since nothing is known about their losses, and the sales of
-      behind-the-meter providers and customer-sited plants, since they don't travel
-      over the grid. It adds energy furnished without charge and consumed by the
+    - `grid_supply_mwh` is net generation plus imports, minus self-supplied direct use
+      (see `calculate_grid_supply`).
+    - `losses_mwh` adds the estimated losses of short-form utilities to the reported
+      losses.
+    - `delivered_energy_mwh` is retail sales (including the sales of short-form
+      utilities and EIA's adjustment records), without the sales of short-form
+      utilities without a loss rate, since nothing is known about their losses, and the
+      sales of behind-the-meter providers and customer-sited plants, since they don't
+      travel over the grid. It adds energy furnished without charge and consumed by the
       respondent without charge, which is delivered over the grid like retail sales.
-      Full-form utilities that left their losses blank, and the rest of EIA's
-      adjustment records, stay in the denominator.
-    - `grid_gross_loss` divides the same losses by the energy entering the grid: the
-      delivered energy in the adjusted ratio's denominator, international exports,
-      the losses, and the rest of the supply to the grid, which isn't accounted for by
-      any of these (`adjusted_unaccounted_mwh`). It starts from the adjusted supply to
-      the grid, which subtracts only self-supplied direct use, rather than EIA's direct
-      use, which includes some electricity that plants bought from the grid.
-      Customer-sited sales are in net generation but never enter the grid, so they're
-      left out of the supply. This makes the denominator equal to the adjusted supply
-      to the grid minus customer-sited sales.
+    - `unaccounted_mwh` is the rest of the supply to the grid, which isn't delivered,
+      exported or lost. Customer-sited sales are in net generation but never enter the
+      grid, so they're left out of the supply.
+    - `grid_gross_loss` divides the losses by the energy entering the grid: delivered
+      energy, exports, losses and unaccounted electricity. This equals the supply to
+      the grid minus customer-sited sales.
 
-    A region's imports from other regions are part of its supply, and its exports to
-    other regions are part of its disposition, like international imports and exports.
+    An interconnection's imports from other interconnections are part of its supply, and
+    its exports to other interconnections are part of its disposition, like
+    international imports and exports.
 
     Args:
-        totals (pd.DataFrame): output of `calculate_region_totals` or
-            `aggregate_regions_to_national`.
+        totals (pd.DataFrame): output of `calculate_interconnection_totals` or
+            `aggregate_interconnections_to_national`.
 
     Returns:
         pd.DataFrame: one row per `report_date` and `region` with the columns
-            `total_energy_losses_mwh`, `sales_mwh`, `eia_loss_ratio`,
             `net_generation_mwh`, `international_imports_mwh`,
-            `interregional_imports_mwh`, `direct_use_mwh`,
-            `self_supplied_direct_use_mwh`, `grid_supply_mwh`,
-            `adjusted_grid_supply_mwh`, `international_exports_mwh`,
-            `interregional_exports_mwh`, `unaccounted_mwh`, `egrid_grid_gross_loss`,
-            `short_form_sales_mwh`, `short_form_losses_mwh`,
+            `interregional_imports_mwh`, `self_supplied_direct_use_mwh`,
+            `grid_supply_mwh`, `sales_mwh`, `short_form_sales_mwh`,
             `short_form_sales_without_loss_rate_mwh`, `behind_the_meter_sales_mwh`,
             `customer_sited_sales_mwh`, `furnished_without_charge_mwh`,
-            `consumed_by_respondent_without_charge_mwh`, `adjusted_losses_mwh`,
-            `delivered_energy_mwh`, `loss_ratio`, `adjusted_unaccounted_mwh` and
-            `grid_gross_loss`.
+            `consumed_by_respondent_without_charge_mwh`, `delivered_energy_mwh`,
+            `international_exports_mwh`, `interregional_exports_mwh`,
+            `total_energy_losses_mwh`, `short_form_losses_mwh`, `losses_mwh`,
+            `unaccounted_mwh` and `grid_gross_loss`.
     """
     totals = totals.copy()
-    totals["eia_loss_ratio"] = totals["total_energy_losses_mwh"] / totals["sales_mwh"]
 
-    # direct use never enters the grid, so it's subtracted from the supply. A region's
-    # imports from other regions enter its grid, like international imports.
+    # direct use never enters the grid, so it's subtracted from the supply. An
+    # interconnection's imports from other interconnections enter its grid, like
+    # international imports.
     imports = totals["international_imports_mwh"] + totals["interregional_imports_mwh"]
     totals["grid_supply_mwh"] = (
-        totals["net_generation_mwh"] + imports - totals["direct_use_mwh"]
-    )
-    # OGE's supply only subtracts the direct use that plants generated themselves
-    totals["adjusted_grid_supply_mwh"] = (
         totals["net_generation_mwh"] + imports - totals["self_supplied_direct_use_mwh"]
     )
 
-    # eGRID's grid gross loss divides losses by the electricity supplied to the grid.
-    # On the disposition side, this supply is retail sales, exports, losses and the
-    # electricity that isn't accounted for by any of these.
-    totals["unaccounted_mwh"] = (
-        totals["grid_supply_mwh"]
-        - totals["sales_mwh"]
-        - totals["international_exports_mwh"]
-        - totals["interregional_exports_mwh"]
-        - totals["total_energy_losses_mwh"]
-    )
-    totals["egrid_grid_gross_loss"] = (
-        totals["total_energy_losses_mwh"] / totals["grid_supply_mwh"]
-    )
-
     # add the estimated losses of short-form utilities to the reported losses
-    totals["adjusted_losses_mwh"] = (
+    totals["losses_mwh"] = (
         totals["total_energy_losses_mwh"] + totals["short_form_losses_mwh"]
     )
     # energy delivered over the grid leaves out the sales of short-form utilities
@@ -1161,59 +988,52 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
         + totals["furnished_without_charge_mwh"]
         + totals["consumed_by_respondent_without_charge_mwh"]
     )
-    totals["loss_ratio"] = (
-        totals["adjusted_losses_mwh"] / totals["delivered_energy_mwh"]
-    )
-    # the rest of the adjusted supply to the grid isn't delivered, exported or lost (as
+    # the rest of the supply to the grid isn't delivered, exported or lost (as
     # far as utilities report). Customer-sited sales are in net generation, but they
     # never enter the grid, so they're left out of the supply.
-    totals["adjusted_unaccounted_mwh"] = (
-        totals["adjusted_grid_supply_mwh"]
+    totals["unaccounted_mwh"] = (
+        totals["grid_supply_mwh"]
         - totals["customer_sited_sales_mwh"]
         - totals["delivered_energy_mwh"]
         - totals["international_exports_mwh"]
         - totals["interregional_exports_mwh"]
-        - totals["adjusted_losses_mwh"]
+        - totals["losses_mwh"]
     )
     # grid gross loss is the share of the energy entering the grid that is lost. As in
     # eGRID's calculation, unaccounted electricity is treated as energy that entered the
     # grid but wasn't lost, so it's only added to the denominator.
-    totals["grid_gross_loss"] = totals["adjusted_losses_mwh"] / (
+    totals["grid_gross_loss"] = totals["losses_mwh"] / (
         totals["delivered_energy_mwh"]
         + totals["international_exports_mwh"]
         + totals["interregional_exports_mwh"]
-        + totals["adjusted_losses_mwh"]
-        + totals["adjusted_unaccounted_mwh"]
+        + totals["losses_mwh"]
+        + totals["unaccounted_mwh"]
     )
 
+    # the supply to the grid, then each part of its disposition, with the components
+    # of each value before it
     column_order = [
         "report_date",
         "region",
-        "total_energy_losses_mwh",
-        "sales_mwh",
-        "eia_loss_ratio",
         "net_generation_mwh",
         "international_imports_mwh",
         "interregional_imports_mwh",
-        "direct_use_mwh",
         "self_supplied_direct_use_mwh",
         "grid_supply_mwh",
-        "adjusted_grid_supply_mwh",
-        "international_exports_mwh",
-        "interregional_exports_mwh",
-        "unaccounted_mwh",
-        "egrid_grid_gross_loss",
+        "sales_mwh",
         "short_form_sales_mwh",
-        "short_form_losses_mwh",
         "short_form_sales_without_loss_rate_mwh",
         "behind_the_meter_sales_mwh",
         "customer_sited_sales_mwh",
         "furnished_without_charge_mwh",
         "consumed_by_respondent_without_charge_mwh",
-        "adjusted_losses_mwh",
         "delivered_energy_mwh",
-        "loss_ratio",
-        "adjusted_unaccounted_mwh",
+        "international_exports_mwh",
+        "interregional_exports_mwh",
+        "total_energy_losses_mwh",
+        "short_form_losses_mwh",
+        "losses_mwh",
+        "unaccounted_mwh",
         "grid_gross_loss",
     ]
     totals = totals[column_order]
@@ -1221,32 +1041,6 @@ def calculate_loss_ratios(totals: pd.DataFrame) -> pd.DataFrame:
     totals = apply_dtypes(totals)
 
     return totals
-
-
-def check_loss_ratios_are_plausible(
-    df: pd.DataFrame, ratio_columns: list[str], allow_blank: bool = False
-) -> None:
-    """Warns about loss ratios that are outside the plausible range, or blank.
-
-    Args:
-        df (pd.DataFrame): table of loss ratios, such as national ratios by year or
-            short-form utilities' loss rates.
-        ratio_columns (list[str]): the loss ratio columns to check.
-        allow_blank (bool, optional): whether blank ratios are expected, so they
-            shouldn't be reported. Defaults to False.
-    """
-    low, high = PLAUSIBLE_LOSS_RATIO_RANGE
-    for column in ratio_columns:
-        implausible = df[column].notna() & ~df[column].between(low, high)
-        if not allow_blank:
-            implausible = implausible | df[column].isna()
-        if implausible.any():
-            blank_note = "" if allow_blank else " or blank"
-            logger.warning(
-                f"{implausible.sum()} records have a {column} outside the range "
-                f"{low:.0%} to {high:.0%}{blank_note}:\n"
-                f"{df[implausible].to_string(index=False)}"
-            )
 
 
 # INTERCONNECTIONS
@@ -1269,21 +1063,22 @@ def assign_interconnections(
     This is the coordinating function for assigning each value in the national
     calculation to an interconnection (the Eastern, Western and ERCOT
     interconnections, the Railbelt, Southeast Alaska and Juneau grids in Alaska, and
-    the grids of Hawaii's four main islands), so that the regions add up to the
+    the grids of Hawaii's four main islands), so that the interconnections add up to the
     national values. Alaska's small isolated grids are grouped together.
     - Each utility's sales, losses and other operational data are split in proportion
       to its sales in each interconnection (see
       `allocate_utility_losses_to_interconnections`).
     - Plants' net generation and direct use go to the plant's interconnection in the
-      plant attributes table (see `assign_plant_interconnection`). Plants that aren't
-      in it are split in proportion to the net generation of the other plants in
-      their state.
+      plant attributes table. Plants on Alaska's small isolated grids are grouped as
+      "alaska_isolated", and plants on Molokai and Lanai are in Maui's interconnection.
+      Plants that aren't in the plant attributes table are left out, like the rest of
+      OGE's data.
     - EIA's state-level estimates of net generation are split in proportion to the
       net generation of the state's plants that use the same fuel (see
       `allocate_state_fuel_increments`).
     - International trade (from Form EIA-111) is split by each interconnection's share
       of the interchange with Canada and Mexico in EIA-930, and the interchange between
-      interconnections comes from EIA-930 (see `calculate_region_trade`).
+      interconnections comes from EIA-930 (see `calculate_interconnection_trade`).
 
     Args:
         year (int): the data year.
@@ -1303,8 +1098,9 @@ def assign_interconnections(
     Returns:
         tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
             `utility_losses`, `generation_fuel`, `state_fuel_increments` and
-            `source_and_disposition` with a `region` column (split where needed), and
-            each interconnection's trade, from `calculate_region_trade`.
+            `source_and_disposition` with an `interconnection` column (split where
+            needed), and each interconnection's trade, from
+            `calculate_interconnection_trade`.
     """
     # split each utility's sales and losses among the interconnections it serves
     utility_interconnection = load_data.load_utility_interconnection()
@@ -1312,38 +1108,44 @@ def assign_interconnections(
         utility_losses, reconciled_sales, operational_data, utility_interconnection
     )
 
-    # assign each plant to an interconnection. Plants that aren't in the plant
-    # attributes table (for example, plants that OGE leaves out because they aren't
-    # connected to the U.S. grid, but whose net generation EIA counts) are split by the
-    # net generation of the other plants in their state.
-    plants = pd.concat(
-        [generation_fuel[["plant_id_eia"]], source_and_disposition[["plant_id_eia"]]],
-        ignore_index=True,
-    ).drop_duplicates()
-    plant_interconnection = assign_plant_interconnection(plants, plant_attributes)
+    # assign each plant to its interconnection in the plant attributes table. Plants on
+    # Alaska's small isolated grids and on Molokai and Lanai have no interconnection.
+    # The Alaska plants are grouped as "alaska_isolated", and the Molokai and Lanai
+    # plants are in Maui's interconnection, since Maui Electric reports their sales and
+    # losses together with Maui's.
+    plant_interconnection = plant_attributes.copy()[
+        ["plant_id_eia", "state", "interconnection"]
+    ]
+    plant_interconnection["interconnection"] = plant_interconnection[
+        "interconnection"
+    ].fillna(
+        plant_interconnection["state"].map({"AK": "alaska_isolated", "HI": "maui"})
+    )
+    plant_interconnection = plant_interconnection[
+        ["plant_id_eia", "state", "interconnection"]
+    ]
+    # plants that aren't in the plant attributes table are deliberately left out of
+    # OGE's data (for example, because they aren't connected to the U.S. grid), so
+    # they're left out here too
+    left_out = ~generation_fuel["plant_id_eia"].isin(
+        plant_interconnection["plant_id_eia"]
+    )
+    if left_out.any():
+        logger.info(
+            f"Leaving out {generation_fuel.loc[left_out, 'plant_id_eia'].nunique()} "
+            "plants that aren't in the plant attributes table, with "
+            f"{generation_fuel.loc[left_out, 'net_generation_mwh'].sum():,.0f} MWh of "
+            "net generation"
+        )
     generation_fuel = generation_fuel.merge(
-        plant_interconnection, on="plant_id_eia", how="left", validate="m:1"
-    )
-    plant_state_shares = calculate_region_shares(
-        generation_fuel[generation_fuel["region"].notna()],
-        ["state"],
-        "net_generation_mwh",
-    )
-    generation_fuel = split_by_region_shares(
-        generation_fuel, plant_state_shares, ["state"], ["net_generation_mwh"]
+        plant_interconnection, on="plant_id_eia", how="inner", validate="m:1"
     )
     # the sources and dispositions file has its own state for each plant
     source_and_disposition = source_and_disposition.merge(
-        plant_interconnection[["plant_id_eia", "region"]],
+        plant_interconnection[["plant_id_eia", "interconnection"]],
         on="plant_id_eia",
-        how="left",
+        how="inner",
         validate="m:1",
-    )
-    source_and_disposition = split_by_region_shares(
-        source_and_disposition,
-        plant_state_shares,
-        ["state"],
-        ["gross_generation_mwh", "incoming_electricity_mwh", "direct_use_mwh"],
     )
     state_fuel_increments = allocate_state_fuel_increments(
         state_fuel_increments, generation_fuel
@@ -1352,8 +1154,8 @@ def assign_interconnections(
     # international trade comes from Form EIA-111, and the interchange between
     # interconnections from EIA-930
     international_trade = load_data.load_eia_international_trade(year, by_country=True)
-    interchange = calculate_interconnection_interchange(eia930_interchange, year)
-    trade = calculate_region_trade(international_trade, interchange)
+    interchange = aggregate_eia930_interchange(eia930_interchange, year)
+    trade = calculate_interconnection_trade(international_trade, interchange)
 
     return (
         utility_losses,
@@ -1397,8 +1199,8 @@ def allocate_utility_losses_to_interconnections(
 
     Returns:
         pd.DataFrame: `utility_losses` with one record per utility, `sales_record_type`
-            and `region` (its interconnection). `sales_mwh` is the utility's sales in
-            the interconnection, and the other values are split in proportion to them.
+            and `interconnection`. `sales_mwh` is the utility's sales in the
+            interconnection, and the other values are split in proportion to them.
     """
     utility_columns = ["report_date", "utility_id_eia", "sales_record_type"]
     value_columns = [
@@ -1414,20 +1216,24 @@ def allocate_utility_losses_to_interconnections(
     sales = assign_interconnection(
         reconciled_sales, utility_interconnection, "balancing_authority_code_eia"
     )
-    state_shares = calculate_region_shares(
-        sales[sales["region"].notna()], ["report_date", "state"], "sales_mwh"
+    state_shares = calculate_interconnection_shares(
+        sales[sales["interconnection"].notna()], ["report_date", "state"], "sales_mwh"
     )
-    sales = split_by_region_shares(
+    sales = split_by_interconnection_shares(
         sales, state_shares, ["report_date", "state"], ["sales_mwh"]
     )
 
     # each utility's sales in each interconnection, and their share of its sales
-    region_sales = (
-        sales.groupby(utility_columns + ["region"], dropna=False)[["sales_mwh"]]
+    interconnection_sales = (
+        sales.groupby(utility_columns + ["interconnection"], dropna=False)[
+            ["sales_mwh"]
+        ]
         .sum(min_count=1)
         .reset_index()
     )
-    utility_shares = calculate_region_shares(sales, utility_columns, "sales_mwh")
+    utility_shares = calculate_interconnection_shares(
+        sales, utility_columns, "sales_mwh"
+    )
 
     # split the records of utilities with sales by their sales. Their sales in each
     # interconnection are used directly, since the shares leave out negative sales
@@ -1435,16 +1241,21 @@ def allocate_utility_losses_to_interconnections(
     split_losses = utility_losses.merge(
         utility_shares, on=utility_columns, how="left", validate="1:m"
     )
-    has_sales = split_losses["region_share"].notna()
+    has_sales = split_losses["interconnection_share"].notna()
     with_sales = split_losses[has_sales].drop(columns="sales_mwh")
     with_sales = with_sales.merge(
-        region_sales, on=utility_columns + ["region"], how="left", validate="1:1"
+        interconnection_sales,
+        on=utility_columns + ["interconnection"],
+        how="left",
+        validate="1:1",
     )
 
     # place the records of entities without sales by their NERC region. Records whose
     # values are all blank or zero (for example, short-form utilities that left their
     # sales blank) have nothing to place, so they're left out.
-    without_sales = split_losses[~has_sales].drop(columns=["region", "region_share"])
+    without_sales = split_losses[~has_sales].drop(
+        columns=["interconnection", "interconnection_share"]
+    )
     has_values = (
         without_sales[["sales_mwh"] + value_columns].fillna(0.0).ne(0.0).any(axis=1)
     )
@@ -1456,38 +1267,41 @@ def allocate_utility_losses_to_interconnections(
     # each record of a withheld utility (one for each NERC region) counts equally,
     # since its values are summed over its records
     entities["records"] = 1.0
-    entities = split_by_region_shares(
+    entities = split_by_interconnection_shares(
         entities, state_shares, ["report_date", "state"], ["records"]
     )
-    entity_shares = calculate_region_shares(
+    entity_shares = calculate_interconnection_shares(
         entities, ["report_date", "utility_id_eia"], "records"
     )
-    # an entity can have more than one record without sales, and more than one region
+    # an entity can have more than one record without sales, and more than one
+    # interconnection
     without_sales = without_sales.merge(
         entity_shares, on=["report_date", "utility_id_eia"], how="left", validate="m:m"
     )
     # entities that aren't in the operational data have no location. Their values are
-    # kept without a region, so that they're still counted.
-    unplaced = without_sales["region_share"].isna()
+    # kept without an interconnection, so that they're still counted.
+    unplaced = without_sales["interconnection_share"].isna()
     if unplaced.any():
         logger.warning(
             f"{unplaced.sum()} EIA-861 records without sales couldn't be placed in an "
             "interconnection:\n"
             f"{without_sales[unplaced].to_string(index=False)}"
         )
-    without_sales["region_share"] = without_sales["region_share"].fillna(1.0)
+    without_sales["interconnection_share"] = without_sales[
+        "interconnection_share"
+    ].fillna(1.0)
     without_sales["sales_mwh"] = (
-        without_sales["sales_mwh"] * without_sales["region_share"]
+        without_sales["sales_mwh"] * without_sales["interconnection_share"]
     )
 
     allocated = pd.concat(
         [df for df in [with_sales, without_sales] if len(df) > 0], ignore_index=True
     )
     allocated[value_columns] = allocated[value_columns].multiply(
-        allocated["region_share"], axis=0
+        allocated["interconnection_share"], axis=0
     )
-    allocated = allocated.drop(columns="region_share")
-    check_totals_are_unchanged(
+    allocated = allocated.drop(columns="interconnection_share")
+    validation.check_totals_are_unchanged(
         utility_losses,
         allocated,
         ["sales_mwh"] + value_columns,
@@ -1527,7 +1341,7 @@ def assign_interconnection(
         ValueError: if `location_column` isn't one of these.
 
     Returns:
-        pd.DataFrame: `records` with an additional `region` column.
+        pd.DataFrame: `records` with an additional `interconnection` column.
     """
     if location_column == "balancing_authority_code_eia":
         location_interconnection = load_data.load_ba_reference()[
@@ -1543,7 +1357,7 @@ def assign_interconnection(
             f"'nerc_region', not '{location_column}'."
         )
     records = records.merge(
-        location_interconnection.rename(columns={"interconnection": "region"}),
+        location_interconnection,
         on=location_column,
         how="left",
         validate="m:1",
@@ -1551,52 +1365,55 @@ def assign_interconnection(
 
     # the grid of each utility. The table has a record for each spelling of a utility's
     # name, so a utility can be listed more than once
-    utility_region = utility_interconnection.copy()[
+    utility_grid = utility_interconnection.copy()[
         ["utility_id_eia", "state", "interconnection"]
     ]
-    utility_region = utility_region.drop_duplicates()
-    utility_region = utility_region.rename(
-        columns={"interconnection": "utility_region"}
+    utility_grid = utility_grid.drop_duplicates()
+    utility_grid = utility_grid.rename(
+        columns={"interconnection": "utility_interconnection"}
     )
 
     # in Hawaii, use the utility's grid where the location doesn't give one
     records = records.merge(
-        utility_region,
+        utility_grid,
         on=["utility_id_eia", "state"],
         how="left",
         validate="m:1",
     )
-    records["region"] = records["region"].fillna(records["utility_region"])
+    records["interconnection"] = records["interconnection"].fillna(
+        records["utility_interconnection"]
+    )
     # in Alaska, always use the utility's grid
     is_alaska = records["state"] == "AK"
-    records.loc[is_alaska, "region"] = records.loc[is_alaska, "utility_region"].fillna(
-        "alaska_isolated"
-    )
-    records = records.drop(columns="utility_region")
+    records.loc[is_alaska, "interconnection"] = records.loc[
+        is_alaska, "utility_interconnection"
+    ].fillna("alaska_isolated")
+    records = records.drop(columns="utility_interconnection")
 
     return records
 
 
-def calculate_region_shares(
+def calculate_interconnection_shares(
     df: pd.DataFrame, key_columns: list[str], value_column: str
 ) -> pd.DataFrame:
-    """Calculates the share of a value in each region, for each key.
+    """Calculates the share of a value in each interconnection, for each key.
 
     Negative values (for example, negative net generation or negative adjustment
     remainders) can't be split, so they're treated as zero. Keys whose values are all
     blank or zero have no shares.
 
     Args:
-        df (pd.DataFrame): table with `key_columns`, `region` and `value_column`.
+        df (pd.DataFrame): table with `key_columns`, `interconnection` and
+            `value_column`.
         key_columns (list[str]): the columns that identify each group to split.
         value_column (str): the column to split by.
 
     Returns:
-        pd.DataFrame: one record per key and region, with the columns `key_columns`,
-            `region` and `region_share`.
+        pd.DataFrame: one record per key and interconnection, with the columns
+            `key_columns`, `interconnection` and `interconnection_share`.
     """
     shares = (
-        df.groupby(key_columns + ["region"], dropna=False)[[value_column]]
+        df.groupby(key_columns + ["interconnection"], dropna=False)[[value_column]]
         .sum(min_count=1)
         .reset_index()
     )
@@ -1606,28 +1423,33 @@ def calculate_region_shares(
     key_totals = shares.groupby(key_columns, dropna=False)[value_column].transform(
         "sum"
     )
-    shares["region_share"] = shares[value_column] / key_totals.where(key_totals > 0)
+    shares["interconnection_share"] = shares[value_column] / key_totals.where(
+        key_totals > 0
+    )
     shares = shares.loc[
-        shares["region_share"].notna(), key_columns + ["region", "region_share"]
+        shares["interconnection_share"].notna(),
+        key_columns + ["interconnection", "interconnection_share"],
     ]
 
     return shares
 
 
-def split_by_region_shares(
+def split_by_interconnection_shares(
     df: pd.DataFrame,
     shares: pd.DataFrame,
     key_columns: list[str],
     value_columns: list[str],
 ) -> pd.DataFrame:
-    """Splits records without a region among regions, using the shares for their key.
+    """Splits records without an interconnection among interconnections, using the
+    shares for their key.
 
-    Records whose key has no shares are left without a region, and logged.
+    Records whose key has no shares are left without an interconnection, and logged.
 
     Args:
-        df (pd.DataFrame): table with a `region` column, which is blank for records to
-            be split, `key_columns` and `value_columns`.
-        shares (pd.DataFrame): output of `calculate_region_shares` for `key_columns`.
+        df (pd.DataFrame): table with an `interconnection` column, which is blank for
+            records to be split, `key_columns` and `value_columns`.
+        shares (pd.DataFrame): output of `calculate_interconnection_shares` for
+            `key_columns`.
         key_columns (list[str]): the columns to match records to shares on.
         value_columns (list[str]): the columns to split.
 
@@ -1635,32 +1457,33 @@ def split_by_region_shares(
         ValueError: if splitting the records changes the total of any value for a key.
 
     Returns:
-        pd.DataFrame: `df` with each record without a region replaced by one record for
-            each region it is split among.
+        pd.DataFrame: `df` with each record without an interconnection replaced by one
+            record for each interconnection it is split among.
     """
-    placed = df[df["region"].notna()]
-    # records can repeat a key, and each key can have shares in more than one region
-    unplaced = df[df["region"].isna()].drop(columns="region")
+    placed = df[df["interconnection"].notna()]
+    # records can repeat a key, and each key can have shares in more than one
+    # interconnection
+    unplaced = df[df["interconnection"].isna()].drop(columns="interconnection")
     unplaced = unplaced.merge(shares, on=key_columns, how="left", validate="m:m")
 
-    no_shares = unplaced["region_share"].isna()
+    no_shares = unplaced["interconnection_share"].isna()
     if no_shares.any():
         logger.warning(
-            f"{no_shares.sum()} records couldn't be placed in a region:\n"
+            f"{no_shares.sum()} records couldn't be placed in an interconnection:\n"
             f"{unplaced[no_shares].to_string(index=False)}"
         )
-    unplaced["region_share"] = unplaced["region_share"].fillna(1.0)
+    unplaced["interconnection_share"] = unplaced["interconnection_share"].fillna(1.0)
     unplaced[value_columns] = unplaced[value_columns].multiply(
-        unplaced["region_share"], axis=0
+        unplaced["interconnection_share"], axis=0
     )
-    unplaced = unplaced.drop(columns="region_share")
+    unplaced = unplaced.drop(columns="interconnection_share")
 
     # empty tables are left out of the concatenation, so they don't change the dtypes
     split = [d for d in [placed, unplaced] if len(d) > 0]
     if len(split) == 0:
         return df
     split = pd.concat(split, ignore_index=True)
-    check_totals_are_unchanged(
+    validation.check_totals_are_unchanged(
         df,
         split,
         value_columns,
@@ -1671,103 +1494,51 @@ def split_by_region_shares(
     return split
 
 
-def assign_plant_interconnection(
-    plants: pd.DataFrame, plant_attributes: pd.DataFrame
-) -> pd.DataFrame:
-    """Finds the interconnection of each plant for grid gross loss.
-
-    Plants are assigned to the interconnection in the plant attributes table (see
-    `helpers.add_plant_interconnection`), with two changes, so that each plant's
-    generation is in the same region as the sales and losses of the utility that serves
-    it:
-    - Plants on Alaska's small isolated grids, which have no interconnection, are
-      grouped as "alaska_isolated".
-    - Plants on Molokai and Lanai, which have no interconnection, are in Maui's region,
-      since Maui Electric serves both islands and reports their sales and losses
-      together with Maui's.
-
-    Plants that aren't in the plant attributes table are left without a region.
-
-    Args:
-        plants (pd.DataFrame): table with a `plant_id_eia` column.
-        plant_attributes (pd.DataFrame): the plant attributes table, with the columns
-            `plant_id_eia` and `interconnection`.
-
-    Returns:
-        pd.DataFrame: one record per plant, with the columns `plant_id_eia`, `state`
-            and `region` (its interconnection).
-    """
-    # the plant attributes table leaves out some plants, so the state comes from PUDL
-    plant_states = load_data.load_pudl_table(
-        "core_eia__entity_plants", columns=["plant_id_eia", "state"]
-    )
-    plants = plants.merge(plant_states, on="plant_id_eia", how="left", validate="1:1")
-    plants = plants.merge(
-        plant_attributes[["plant_id_eia", "interconnection"]],
-        on="plant_id_eia",
-        how="left",
-        indicator=True,
-        validate="1:1",
-    )
-
-    # only plants in the plant attributes table are on the grids without an
-    # interconnection. The others are placed by their state later.
-    no_interconnection = (plants["_merge"] == "both") & plants["interconnection"].isna()
-    plants.loc[no_interconnection & (plants["state"] == "AK"), "interconnection"] = (
-        "alaska_isolated"
-    )
-    plants.loc[no_interconnection & (plants["state"] == "HI"), "interconnection"] = (
-        "maui"
-    )
-    plants = plants.rename(columns={"interconnection": "region"})
-    plants = plants[["plant_id_eia", "state", "region"]]
-
-    plants = apply_dtypes(plants)
-
-    return plants
-
-
 def allocate_state_fuel_increments(
     state_fuel_increments: pd.DataFrame, generation_fuel: pd.DataFrame
 ) -> pd.DataFrame:
-    """Splits EIA's state-level estimates of net generation among regions.
+    """Splits EIA's state-level estimates of net generation among interconnections.
 
-    EIA estimates the net generation of plants that didn't respond or whose data
-    wasn't verified by state and fuel, without naming the plants. So each estimate is
-    split in proportion to the net generation of the state's plants that use the same
-    fuel in each region, or of all of the state's plants if none of them use that
-    fuel. Splitting by fuel matters in states whose regions use very different fuels:
-    in 2020, for example, almost all of Alaska's estimate was hydroelectric
-    generation, which is mostly outside the Railbelt.
+    EIA estimates the net generation of plants that didn't respond or whose data wasn't
+    verified by state and fuel, without naming the plants. So each estimate is split in
+    proportion to the net generation of the state's plants that use the same fuel in
+    each interconnection, or of all of the state's plants if none of them use that fuel.
+    Splitting by fuel matters in states whose interconnections use very different fuels:
+    in 2020, for example, almost all of Alaska's estimate was hydroelectric generation,
+    which is mostly outside the Railbelt.
 
     Args:
         state_fuel_increments (pd.DataFrame): output of
             `load_data.load_raw_eia923_state_fuel_increments`.
         generation_fuel (pd.DataFrame): monthly net generation by plant, with the
-            columns `report_date`, `state`, `energy_source_code`, `region` and
+            columns `report_date`, `state`, `energy_source_code`, `interconnection` and
             `net_generation_mwh`.
 
     Returns:
-        pd.DataFrame: `state_fuel_increments` with a `region` column and one record
-            for each region that each estimate is split among.
+        pd.DataFrame: `state_fuel_increments` with an `interconnection` column and one
+            record for each interconnection that each estimate is split among.
     """
     state_columns = ["report_date", "state"]
     fuel_columns = state_columns + ["energy_source_code"]
 
     # the estimates are annual, so assign each month to its year
-    generation = generation_fuel.copy()[fuel_columns + ["region", "net_generation_mwh"]]
+    generation = generation_fuel.copy()[
+        fuel_columns + ["interconnection", "net_generation_mwh"]
+    ]
     generation["report_date"] = pd.to_datetime(
         generation["report_date"].dt.year, format="%Y"
     )
-    fuel_shares = calculate_region_shares(
+    fuel_shares = calculate_interconnection_shares(
         generation, fuel_columns, "net_generation_mwh"
     )
-    state_shares = calculate_region_shares(
+    state_shares = calculate_interconnection_shares(
         generation, state_columns, "net_generation_mwh"
     )
 
     increments = state_fuel_increments.copy()
-    increments["region"] = pd.Series(pd.NA, index=increments.index, dtype="string")
+    increments["interconnection"] = pd.Series(
+        pd.NA, index=increments.index, dtype="string"
+    )
     # split each estimate by the state's plants that use the same fuel, if there are
     # any, and otherwise by all of the state's plants
     has_fuel_shares = (
@@ -1782,13 +1553,13 @@ def allocate_state_fuel_increments(
         .eq("both")
         .to_numpy()
     )
-    by_fuel = split_by_region_shares(
+    by_fuel = split_by_interconnection_shares(
         increments[has_fuel_shares],
         fuel_shares,
         fuel_columns,
         ["net_generation_mwh"],
     )
-    by_state = split_by_region_shares(
+    by_state = split_by_interconnection_shares(
         increments[~has_fuel_shares],
         state_shares,
         state_columns,
@@ -1803,20 +1574,18 @@ def allocate_state_fuel_increments(
     return increments
 
 
-def calculate_interconnection_interchange(
-    interchange: pd.DataFrame, year: int
-) -> pd.DataFrame:
-    """Calculates the electricity that flowed between interconnections, and between
-    each interconnection and Canada or Mexico, from EIA-930.
+def aggregate_eia930_interchange(interchange: pd.DataFrame, year: int) -> pd.DataFrame:
+    """Aggregates EIA-930's hourly interchange between BAs to the annual flows between
+    interconnections, and between each interconnection and Canada or Mexico.
 
-    EIA-930 reports each BA's hourly interchange with each neighboring BA (positive
-    for exports). Each BA's interchange with BAs in other regions is summed by region
-    in each hour, which gives each region's net exports to each other region. BAs
-    outside the U.S. are in the "canada" or "mexico" region. Both regions report the
-    flow between them, so the two reports are averaged (or the one report is used, if
-    only one region reported it). The reconciled EIA-930 data makes the two reports
-    match, but the data before 2019 isn't reconciled. Each hour's net flow is then
-    summed over the year in each direction.
+    EIA-930 reports each BA's hourly interchange with each neighboring BA (positive for
+    exports). Each BA is in a region: its interconnection, or "canada" or "mexico" for
+    BAs outside the U.S. Each BA's interchange with BAs in other regions is summed by
+    region in each hour, which gives each region's net exports to each other region.
+    Both regions report the flow between them, so the two reports are averaged (or the
+    one report is used, if only one region reported it). The reconciled EIA-930 data makes the two
+    reports match, but the data before 2019 isn't reconciled. Each hour's net flow is
+    then summed over the year in each direction.
 
     Args:
         interchange (pd.DataFrame): output of `load_eia930_interchange`.
@@ -1898,50 +1667,54 @@ def calculate_interconnection_interchange(
     return flows
 
 
-def calculate_region_trade(
+def calculate_interconnection_trade(
     international_trade: pd.DataFrame, interchange: pd.DataFrame
 ) -> pd.DataFrame:
-    """Calculates each region's imports and exports.
+    """Calculates each interconnection's imports and exports.
 
     International imports and exports come from Form EIA-111, which EIA collects from
     the owners of the facilities that cross the border, and which the national grid
-    gross loss uses. Each country's imports and exports are split among regions in
-    proportion to their flows with that country in EIA-930, which has the regions but
-    isn't metered at the border. The imports and exports between regions come from
-    EIA-930.
+    gross loss uses. Each country's imports and exports are split among interconnections
+    in proportion to their flows with that country in EIA-930, which has the
+    interconnections but isn't metered at the border. The imports and exports between
+    interconnections come from EIA-930.
 
     Args:
         international_trade (pd.DataFrame): output of
             `load_data.load_eia_international_trade` with `by_country=True`.
-        interchange (pd.DataFrame): output of `calculate_interconnection_interchange`.
+        interchange (pd.DataFrame): output of `aggregate_eia930_interchange`.
 
     Returns:
-        pd.DataFrame: one record per region with the columns `report_date`, `region`,
-            `international_imports_mwh`, `interregional_imports_mwh`,
-            `international_exports_mwh` and `interregional_exports_mwh`.
+        pd.DataFrame: one record per interconnection with the columns `report_date`,
+            `interconnection`, `international_imports_mwh`,
+            `interregional_imports_mwh`, `international_exports_mwh` and
+            `interregional_exports_mwh`.
     """
     countries = international_trade["country"].unique()
     is_foreign_exporter = interchange["exporting_region"].isin(countries)
     is_foreign_importer = interchange["importing_region"].isin(countries)
-    trade_columns = ["report_date", "region"]
+    trade_columns = ["report_date", "interconnection"]
     trade = []
 
     # split each country's imports and exports by EIA-930's flows with that country
-    for direction, is_direction, country_column, region_column in [
+    for direction, is_direction, country_column, interconnection_column in [
         ("imports", is_foreign_exporter, "exporting_region", "importing_region"),
         ("exports", is_foreign_importer, "importing_region", "exporting_region"),
     ]:
         flows = interchange[is_direction].rename(
-            columns={country_column: "country", region_column: "region"}
+            columns={
+                country_column: "country",
+                interconnection_column: "interconnection",
+            }
         )
-        shares = calculate_region_shares(
+        shares = calculate_interconnection_shares(
             flows, ["report_date", "country"], "interchange_mwh"
         )
         totals = international_trade[
             ["report_date", "country", f"international_{direction}_mwh"]
         ].copy()
-        totals["region"] = pd.Series(pd.NA, index=totals.index, dtype="string")
-        totals = split_by_region_shares(
+        totals["interconnection"] = pd.Series(pd.NA, index=totals.index, dtype="string")
+        totals = split_by_interconnection_shares(
             totals,
             shares,
             ["report_date", "country"],
@@ -1955,32 +1728,30 @@ def calculate_region_trade(
             .reset_index()
         )
 
-    # the flows between regions
-    interregional = interchange[~is_foreign_exporter & ~is_foreign_importer]
-    for direction, region_column in [
-        ("imports", "importing_region"),
-        ("exports", "exporting_region"),
+    # the flows between interconnections
+    between_interconnections = interchange[~is_foreign_exporter & ~is_foreign_importer]
+    for interconnection_column, value_column in [
+        ("importing_region", "interregional_imports_mwh"),
+        ("exporting_region", "interregional_exports_mwh"),
     ]:
-        flows = interregional.rename(
+        flows = between_interconnections.rename(
             columns={
-                region_column: "region",
-                "interchange_mwh": f"interregional_{direction}_mwh",
+                interconnection_column: "interconnection",
+                "interchange_mwh": value_column,
             }
         )
         trade.append(
-            flows.groupby(trade_columns, dropna=False)[
-                [f"interregional_{direction}_mwh"]
-            ]
+            flows.groupby(trade_columns, dropna=False)[[value_column]]
             .sum(min_count=1)
             .reset_index()
         )
 
-    region_trade = trade[0]
+    interconnection_trade = trade[0]
     for table in trade[1:]:
-        region_trade = region_trade.merge(
+        interconnection_trade = interconnection_trade.merge(
             table, on=trade_columns, how="outer", validate="1:1"
         )
-    region_trade = region_trade[
+    interconnection_trade = interconnection_trade[
         trade_columns
         + [
             "international_imports_mwh",
@@ -1990,6 +1761,6 @@ def calculate_region_trade(
         ]
     ]
 
-    region_trade = apply_dtypes(region_trade)
+    interconnection_trade = apply_dtypes(interconnection_trade)
 
-    return region_trade
+    return interconnection_trade

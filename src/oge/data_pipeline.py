@@ -17,10 +17,12 @@ import shutil
 import oge.data_cleaning as data_cleaning
 import oge.consumed as consumed
 import oge.download_data as download_data
+import oge.egrid_comparison as egrid_comparison
 import oge.eia930 as eia930
 import oge.eia930a as eia930a
 import oge.emissions as emissions
 import oge.energy_storage as energy_storage
+import oge.grid_gross_loss as grid_gross_loss
 import oge.gross_to_net_generation as gross_to_net_generation
 import oge.helpers as helpers
 import oge.impute_hourly_profiles as impute_hourly_profiles
@@ -98,6 +100,7 @@ def main(args):
         results_folder(f"{path_prefix}data_quality_metrics"),
         exist_ok=True,
     )
+    os.makedirs(results_folder(f"{path_prefix}grid_gross_loss"), exist_ok=True)
     # Make results subfolders
     for unit in ["us_units", "metric_units"]:
         for time_resolution in TIME_RESOLUTIONS.keys():
@@ -143,6 +146,12 @@ def main(args):
         max(latest_validated_year, current_early_release_year)
     )
     download_data.download_raw_eia923(year)
+    # grid gross loss uses customer-sited sales from the raw EIA-861 and international
+    # trade from EIA's Electric Power Monthly (Form EIA-111), which aren't in PUDL. It
+    # also uses the raw EIA-923, downloaded above.
+    if year >= grid_gross_loss.EARLIEST_GRID_GROSS_LOSS_YEAR:
+        download_data.download_raw_eia861(year)
+        download_data.download_eia_electric_power_monthly_trade()
     # EIA-930A, the generators that each BA includes in its EIA-930 data
     download_data.download_raw_eia930a(year)
     # NOTE: the cleaned EIA-930A tables are not used by the pipeline yet
@@ -555,36 +564,63 @@ def main(args):
     del fleet_data
     gc.collect()
 
-    # 13. Export annual results in the eGRID format
+    # 13. Clean EIA-930 data
     ####################################################################################
-    # this only reads the annual and monthly results written above, so it doesn't
-    # need to wait for the hourly data
-    logger.info("13. Exporting annual results in the eGRID format")
-    output_egrid_file.write_egrid_files(year, path_prefix, args.skip_outputs)
-
-    # calculate hourly outputs for years after 2019
-    if year >= earliest_hourly_data_year:
-        # storage is shaped using its monthly charging and discharging
-        monthly_eia_data_to_shape = (
-            impute_hourly_profiles.add_storage_data_to_monthly_eia_data(
-                monthly_eia_data_to_shape, monthly_storage_data
-            )
-        )
-        # 14. Clean and Reconcile EIA-930 data
-        ################################################################################
-        logger.info("14. Cleaning EIA-930 data")
+    # grid gross loss uses the interchange between BAs from its first year, and hourly
+    # profiles use the reconciled data
+    eia930_folder = outputs_folder(f"{path_prefix}/eia930/")
+    if (
+        year >= grid_gross_loss.EARLIEST_GRID_GROSS_LOSS_YEAR
+        or year >= earliest_hourly_data_year
+    ):
+        logger.info("13. Cleaning EIA-930 data")
         # Loads, adjusts and reconciles EIA-930 data, and writes each step to
-        # outputs/{path_prefix}/eia930/
-        eia930_folder = outputs_folder(f"{path_prefix}/eia930/")
-        # only reuse the reconciled data if all of its tables were written, in case
-        # a previous run was interrupted
-        if not physics_reconciliation.eia930_tables_exist(eia930_folder, "reconciled"):
+        # outputs/{path_prefix}/eia930/. EIA-930 can only be reconciled from
+        # earliest_hourly_data_year, so earlier years only have the raw data.
+        final_stage = "reconciled" if year >= earliest_hourly_data_year else "raw"
+        # only reuse the cleaned data if all of its tables were written, in case a
+        # previous run was interrupted
+        if not physics_reconciliation.eia930_tables_exist(eia930_folder, final_stage):
             eia930.clean_930(year, path_prefix=path_prefix)
         else:
             logger.info(
                 "Not re-running 930 cleaning. If you'd like to re-run, "
                 f"please delete data/outputs/{path_prefix}/eia930/"
             )
+
+    # 14. Calculate grid gross loss
+    ####################################################################################
+    if year >= grid_gross_loss.EARLIEST_GRID_GROSS_LOSS_YEAR:
+        logger.info("14. Calculating grid gross loss")
+        grid_gross_loss_data = grid_gross_loss.calculate_grid_gross_loss(
+            year, plant_attributes, grid_gross_loss.load_eia930_interchange(year)
+        )
+        output_data.write_grid_gross_loss_results(
+            grid_gross_loss_data, path_prefix, args.skip_outputs
+        )
+
+    # 15. Export annual results in the eGRID format and compare them with eGRID
+    ####################################################################################
+    # this only reads the annual and monthly results written above, so it doesn't
+    # need to wait for the hourly data
+    logger.info(
+        "15. Exporting annual results in the eGRID format and comparing them with eGRID"
+    )
+    output_egrid_file.write_egrid_files(year, path_prefix, args.skip_outputs)
+    egrid_comparison.compare_results_to_egrid(year, path_prefix, args.skip_outputs)
+
+    # calculate hourly outputs for years after 2019
+    if year >= earliest_hourly_data_year:
+        # 16. Calculate hourly profiles for monthly EIA data
+        ################################################################################
+        logger.info("16. Estimating hourly profiles for EIA data")
+        # storage is shaped using its monthly charging and discharging
+        monthly_eia_data_to_shape = (
+            impute_hourly_profiles.add_storage_data_to_monthly_eia_data(
+                monthly_eia_data_to_shape, monthly_storage_data
+            )
+        )
+        # the EIA-930 data cleaned in step 13
         eia930_tables = physics_reconciliation.read_eia930_tables(
             eia930_folder, "reconciled"
         )
@@ -606,9 +642,6 @@ def main(args):
         # months with no EIA-930 generation get an imputed profile instead
         eia930_data = eia930.remove_months_with_zero_data(eia930_data)
 
-        # 15. Calculate hourly profiles for monthly EIA data
-        ################################################################################
-        logger.info("15. Estimating hourly profiles for EIA data")
         # discharging and charging profiles for storage
         storage_profiles, other_storage_months = (
             impute_hourly_profiles.calculate_storage_profiles(
@@ -692,14 +725,14 @@ def main(args):
             + impute_hourly_profiles.STORAGE_PROFILE_COLUMNS,
         )
 
-        # 16. Export hourly plant-level data
+        # 17. Export hourly plant-level data
         ################################################################################
         # This provides a complete hourly timeseries for each plant, but is more
         # memory-intensive and results in larger output files.
         # This data is immediately exported and not held in memory for the rest of the
         # pipeline. Instead, this data is re-combined again using the aggregated shaped
-        # plants in step 18.
-        logger.info("16. Exporting Hourly Plant-level data for each BA")
+        # plants in step 19.
+        logger.info("17. Exporting Hourly Plant-level data for each BA")
         impute_hourly_profiles.combine_and_export_hourly_plant_data(
             year,
             cems,
@@ -720,9 +753,9 @@ def main(args):
         # table is missing about 6-7% of records representing about 2% of the total
         # generation and fuel).
         if year <= latest_validated_year:
-            # 17. Shape fleet-level data
+            # 18. Shape fleet-level data
             ################################################################################
-            logger.info("17. Assigning hourly profiles to monthly EIA-923 data")
+            logger.info("18. Assigning hourly profiles to monthly EIA-923 data")
             # Aggregate EIA data to BA/fuel/month, then assign hourly profile per BA/fuel
             monthly_eia_fleet_data = impute_hourly_profiles.aggregate_eia_data_to_fleet(
                 monthly_eia_data_to_shape, plant_attributes, primary_fuel_table, year
@@ -784,9 +817,9 @@ def main(args):
                 .reset_index()
             )
 
-            # 18. Combine plant-level data from all sources
+            # 19. Combine plant-level data from all sources
             ################################################################################
-            logger.info("18. Combining hourly CEMS data")
+            logger.info("19. Combining hourly CEMS data")
             # Because EIA data is already aggregated to the fleet level, at this point, we
             # only want to combine CEMS data together. We pass a blank dataframe as the
             # EIA data
@@ -838,10 +871,10 @@ def main(args):
                 keys=["plant_id_eia", "subplant_id"],
             )
 
-            # 19. Aggregate CEMS data to fleet and write power sector results
+            # 20. Aggregate CEMS data to fleet and write power sector results
             ################################################################################
             logger.info(
-                "19. Creating and exporting hourly, fleet-level power sector results"
+                "20. Creating and exporting hourly, fleet-level power sector results"
             )
             # aggregate CEMS data to the fleet level
             cems_fleet_data = data_cleaning.aggregate_subplant_data_to_fleet(
@@ -887,9 +920,9 @@ def main(args):
                 include_annual=False,
             )
 
-            # 20. Calculate consumption-based emissions and write carbon accounting results
+            # 21. Calculate consumption-based emissions and write carbon accounting results
             ################################################################################
-            logger.info("20. Calculating and exporting consumption-based results")
+            logger.info("21. Calculating and exporting consumption-based results")
             hourly_consumed_calc = consumed.HourlyConsumed(
                 outputs_folder(f"{path_prefix}/eia930/"),
                 path_prefix,

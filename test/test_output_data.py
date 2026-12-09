@@ -5,7 +5,12 @@ import pandas as pd
 import pytest
 
 import oge.output_data as output_data
-from oge.column_checks import DATA_COLUMNS, HG_DATA_COLUMNS, STORAGE_DATA_COLUMNS
+from oge.column_checks import (
+    COLUMNS,
+    DATA_COLUMNS,
+    HG_DATA_COLUMNS,
+    STORAGE_DATA_COLUMNS,
+)
 
 
 def capture_outputs(fleet_data, **kwargs):
@@ -769,3 +774,62 @@ def test_plant_factors_leave_out_storage():
     # plants with only storage have no capacity factor or nonbaseload factor
     assert pd.isna(factors.loc[2, "capacity_factor"])
     assert pd.isna(factors.loc[2, "nonbaseload_factor"])
+
+
+def test_write_grid_gross_loss_results(monkeypatch, tmp_path):
+    """Grid gross loss should be written to one file in the `grid_gross_loss` results
+    folder, and nothing should be written when outputs are skipped.
+
+    - Only the published columns are written, in their published order, so the
+      intermediate values that delivered energy and losses are summed from are
+      left out.
+    - Grid gross loss is a fraction around 0.05, so it's rounded to more decimals
+      than the MWh values.
+    """
+    monkeypatch.setattr(
+        output_data, "results_folder", lambda path: str(tmp_path / path)
+    )
+    (tmp_path / "2024" / "grid_gross_loss").mkdir(parents=True)
+    # the columns are in a different order than they're published in, and there's
+    # an intermediate column that isn't published
+    columns = sorted(COLUMNS["grid_gross_loss"]) + ["sales_mwh"]
+    grid_gross_loss = pd.DataFrame(
+        {column: [100.0, 300.0] for column in columns}
+    ).assign(
+        report_date=pd.Timestamp("2024-01-01"),
+        region=["eastern", "united_states"],
+        losses_mwh=[200.456, 300.123],
+        grid_gross_loss=[0.0434567, 0.0456789],
+    )
+    file_path = tmp_path / "2024" / "grid_gross_loss" / "grid_gross_loss.csv"
+
+    output_data.write_grid_gross_loss_results(
+        grid_gross_loss, "2024/", skip_outputs=True
+    )
+    # nothing is written when outputs are skipped
+    assert not file_path.exists()
+
+    output_data.write_grid_gross_loss_results(
+        grid_gross_loss, "2024/", skip_outputs=False
+    )
+    result = pd.read_csv(file_path)
+
+    # only the published columns are written, in order
+    assert list(result.columns) == output_data.GRID_GROSS_LOSS_COLUMNS
+    result = result.set_index("region")
+    # MWh values are rounded to 2 decimals, and grid gross loss to 4
+    assert result.loc["united_states", "losses_mwh"] == 300.12
+    assert result.loc["united_states", "grid_gross_loss"] == 0.0457
+
+
+def test_write_grid_gross_loss_results_checks_columns():
+    """A grid gross loss table that is missing one of the expected columns should be
+    rejected, even when outputs are skipped, so a column can't silently disappear
+    from the published file.
+    """
+    grid_gross_loss = pd.DataFrame({"region": ["united_states"]})
+
+    with pytest.raises(ValueError, match="missing from grid_gross_loss"):
+        output_data.write_grid_gross_loss_results(
+            grid_gross_loss, "2024/", skip_outputs=True
+        )

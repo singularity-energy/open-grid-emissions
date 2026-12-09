@@ -953,14 +953,14 @@ GRID_LOSS_COLUMNS = [
             ("YEAR", "Data year"),
             (
                 "REGION",
-                "One of the three interconnect power grids in the U.S. (plus Alaska, Hawaii, and the entire U.S.)",
+                "One of the grid interconnections in the continental U.S., Alaska, and Hawaii, plus the entire U.S.",
             ),
             ("ESTLOSS", "Estimated losses (MWh)"),
             ("TOTDISP", "Total disposition without exports (MWh)"),
-            ("DIRCTUSE", "Direct use (MWh)"),
+            ("DIRCTUSE", "Direct use and customer-sited sales (MWh)"),
             (
                 "GGRSLOSS",
-                "Grid gross loss [Estimated losses/(Total disposition without exports - Direct use)]",
+                "Grid gross loss [Estimated losses/(Total disposition without exports - Direct use and customer-sited sales)]",
             ),
         ],
     ),

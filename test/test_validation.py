@@ -1,9 +1,15 @@
+import logging
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from oge.validation import (
+    check_adjustment_covers_short_form_and_customer_sited_sales,
     check_for_capacity_factors_above_one,
+    check_loss_ratios_are_plausible,
+    check_only_withheld_utilities_repeat,
+    check_retail_sales_match,
     check_totals_are_unchanged,
     hourly_profile_source_metric,
 )
@@ -166,3 +172,156 @@ def test_check_totals_are_unchanged_catches_changes(records_to_split):
         key_columns=["utility_id_eia"],
         tolerance=1.0,
     )
+
+
+def test_check_only_withheld_utilities_repeat():
+    """Only withheld utilities (88888) should be allowed more than one record a year.
+
+    Grid gross loss sums operational data records by utility and year, so a repeated
+    record for any other utility could combine data that shouldn't be combined, and
+    should raise an error.
+    """
+    report_date = pd.Timestamp("2023-01-01")
+    operational_data = pd.DataFrame(
+        {
+            "utility_id_eia": [1, 88888, 88888],
+            "report_date": [report_date] * 3,
+        }
+    )
+    # two records for utility 88888 are allowed
+    check_only_withheld_utilities_repeat(operational_data)
+
+    # a second record for utility 1 isn't
+    repeated = pd.concat([operational_data, operational_data.iloc[[0]]])
+    with pytest.raises(ValueError, match="more than one EIA-861 operational data"):
+        check_only_withheld_utilities_repeat(repeated)
+
+
+def test_check_retail_sales_match(caplog):
+    """Full-form utilities whose retail sales differ between the EIA-861 sales table
+    and the operational data by more than the tolerance should be listed in a warning.
+
+    - Utility 1 differs by 0.5 MWh, which is within the 1 MWh tolerance.
+    - Utility 2 differs by 100 MWh, so it's listed.
+    - Utility 3 is a short-form utility, which has no operational data, so it isn't
+      checked.
+    """
+    utility_losses = pd.DataFrame(
+        {
+            "utility_id_eia": [1, 2, 3],
+            "sales_record_type": ["full_form", "full_form", "short_form"],
+            "sales_mwh": [500.0, 400.0, 300.0],
+            "retail_sales_mwh": [500.5, 500.0, np.nan],
+        }
+    )
+
+    with caplog.at_level(logging.WARNING):
+        check_retail_sales_match(utility_losses, tolerance_mwh=1.0)
+
+    assert "for 1 utilities (total difference 100 MWh)" in caplog.text
+
+
+def test_check_adjustment_covers_short_form_and_customer_sited_sales(caplog):
+    """A state and BA whose short-form and customer-sited sales are larger than EIA's
+    bundled adjustment by more than the tolerance should be listed in a warning, since
+    the adjustment includes those sales.
+
+    - TX's adjustment (1,000 MWh) covers its short-form and customer-sited sales.
+    - OH's adjustment is 0.5 MWh smaller than its sales, which is within the 1 MWh
+      tolerance.
+    - CA's adjustment is 100 MWh smaller than its sales, so it's listed.
+    """
+    bundled_adjustment = pd.DataFrame(
+        {
+            "state": ["TX", "OH", "CA"],
+            "sales_mwh": [1000.0, 99.5, 200.0],
+            "short_form_sales_mwh": [600.0, 100.0, 250.0],
+            "customer_sited_sales_mwh": [np.nan, np.nan, 50.0],
+        }
+    )
+
+    with caplog.at_level(logging.WARNING):
+        check_adjustment_covers_short_form_and_customer_sited_sales(
+            bundled_adjustment, tolerance_mwh=1.0
+        )
+
+    assert "in 1 states and balancing authorities" in caplog.text
+    assert "CA" in caplog.text
+
+
+def test_check_loss_ratios_are_plausible_warns_about_blank_ratio(caplog):
+    """A blank ratio should be listed in a warning, so that a problem in the input data
+    doesn't go unnoticed, unless blank ratios are allowed.
+
+    Blank ratios are allowed for short-form utilities' loss rates, since some of them
+    have never reported losses.
+    """
+    ratios = pd.DataFrame(
+        {
+            "report_date": pd.to_datetime(["2023-01-01", "2024-01-01"]),
+            "loss_ratio": [0.06, np.nan],
+        }
+    )
+
+    with caplog.at_level(logging.WARNING):
+        check_loss_ratios_are_plausible(ratios, ["loss_ratio"])
+    # the blank 2024 ratio is listed
+    assert "1 records have a loss_ratio outside the range 0% to 20% or blank" in (
+        caplog.text
+    )
+    assert "2024-01-01" in caplog.text
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        check_loss_ratios_are_plausible(ratios, ["loss_ratio"], allow_blank=True)
+    # it isn't when blank ratios are allowed
+    assert "outside the range" not in caplog.text
+
+
+def test_check_loss_ratios_are_plausible_warns_about_out_of_range_ratios(caplog):
+    """Ratios below 0% or above 20% should be listed in a warning, and ratios inside
+    the range, including exactly 0% and 20%, shouldn't be.
+
+    Each ratio is in a different year, so the warning's table shows which ones were
+    flagged:
+    - 2016 (−1%) and 2020 (25%) are outside the range
+    - 2017 (0%) and 2019 (20%) are on the bounds, which are inclusive
+    - 2018 (6%) is a typical value
+    """
+    ratios = pd.DataFrame(
+        {
+            "report_date": pd.to_datetime(
+                ["2016-01-01", "2017-01-01", "2018-01-01", "2019-01-01", "2020-01-01"]
+            ),
+            "loss_ratio": [-0.01, 0.0, 0.06, 0.2, 0.25],
+        }
+    )
+
+    with caplog.at_level(logging.WARNING):
+        check_loss_ratios_are_plausible(ratios, ["loss_ratio"])
+
+    # only the negative and above-20% ratios are counted
+    assert "2 records have a loss_ratio outside the range" in caplog.text
+    # and listed
+    assert "2016-01-01" in caplog.text
+    assert "2020-01-01" in caplog.text
+    # the ratios on the bounds and inside the range aren't listed
+    for year in ["2017", "2018", "2019"]:
+        assert f"{year}-01-01" not in caplog.text
+
+
+def test_check_loss_ratios_are_plausible_accepts_bounds(caplog):
+    """Ratios of exactly 0% and 20% are inside the plausible range, so they shouldn't
+    cause a warning at all.
+    """
+    ratios = pd.DataFrame(
+        {
+            "report_date": pd.to_datetime(["2017-01-01", "2019-01-01"]),
+            "loss_ratio": [0.0, 0.2],
+        }
+    )
+
+    with caplog.at_level(logging.WARNING):
+        check_loss_ratios_are_plausible(ratios, ["loss_ratio"])
+
+    assert "outside the range" not in caplog.text

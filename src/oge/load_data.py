@@ -2679,6 +2679,36 @@ def load_egrid_ba_file(year: int) -> pd.DataFrame:
     return egrid_ba
 
 
+def load_egrid_grid_gross_loss(year: int) -> pd.DataFrame:
+    """Loads eGRID's grid gross loss and its inputs for each region.
+
+    Args:
+        year (int): a four-digit year.
+
+    Returns:
+        pd.DataFrame: one row per eGRID region (including "U.S."), with the columns
+            `region`, `losses_mwh` (eGRID's estimated losses),
+            `total_disposition_mwh`, `direct_use_mwh` and `grid_gross_loss`.
+    """
+    egrid_loss = pd.read_excel(
+        downloads_folder(f"egrid/egrid{year}_data.xlsx"),
+        sheet_name=f"GGL{str(year)[-2:]}",
+        header=1,
+        usecols=["REGION", "ESTLOSS", "TOTDISP", "DIRCTUSE", "GGRSLOSS"],
+    )
+    egrid_loss = egrid_loss.rename(
+        columns={
+            "REGION": "region",
+            "ESTLOSS": "losses_mwh",
+            "TOTDISP": "total_disposition_mwh",
+            "DIRCTUSE": "direct_use_mwh",
+            "GGRSLOSS": "grid_gross_loss",
+        }
+    )
+
+    return egrid_loss
+
+
 def add_egrid_plant_id(df: pd.DataFrame, from_id: str, to_id: str) -> pd.DataFrame:
     """Add a plant_id_{to_id} column in the input plant data frame.
 

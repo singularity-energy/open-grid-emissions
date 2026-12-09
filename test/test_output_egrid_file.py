@@ -501,6 +501,22 @@ def results(tmp_path, monkeypatch):
             Path(str(fleet_folder).format(resolution="monthly")) / f"{ba}.csv",
             index=False,
         )
+    # grid gross loss results for two interconnections, the U.S., and records that
+    # couldn't be placed in an interconnection
+    (tmp_path / "2024/grid_gross_loss").mkdir(parents=True)
+    pd.DataFrame(
+        {
+            "report_date": ["2024-01-01"] * 4,
+            "region": ["maui", "eastern", np.nan, "united_states"],
+            "net_generation_mwh": [1000.0, 9000.0, 100.0, 10100.0],
+            "international_imports_mwh": [0.0, 200.0, 0.0, 200.0],
+            "interregional_imports_mwh": [0.0, 50.0, 0.0, 0.0],
+            "self_supplied_direct_use_mwh": [10.0, 60.0, 0.0, 70.0],
+            "customer_sited_sales_mwh": [40.0, 190.0, 0.0, 230.0],
+            "losses_mwh": [45.0, 400.0, 5.0, 450.0],
+            "grid_gross_loss": [45.0 / 950.0, 400.0 / 9000.0, 0.05, 450.0 / 10000.0],
+        }
+    ).to_csv(tmp_path / "2024/grid_gross_loss/grid_gross_loss.csv", index=False)
     return tmp_path
 
 
@@ -986,6 +1002,55 @@ def test_build_plant_region_table_without_regions(results):
     assert workbook["NRL24"].max_row == 2
 
 
+def test_grid_gross_loss_table(results):
+    """The grid gross loss sheet should have OGE's grid gross loss for each
+    interconnection and the U.S., with eGRID's other columns filled so that eGRID's
+    formula gives OGE's value.
+
+    - Regions are named and ordered as on the sheet: the contiguous U.S. first, then
+      Alaska and Hawaii, then the U.S.
+    - TOTDISP adds imports from other countries and other interconnections to net
+      generation, and DIRCTUSE adds customer-sited sales to self-supplied direct use.
+    - Records that couldn't be placed in an interconnection have no row of their own.
+    """
+    table = output_egrid_file.build_grid_gross_loss_table(2024, "2024/")
+
+    assert list(table["REGION"]) == ["Eastern", "Maui", "U.S."]
+    assert (table["YEAR"] == 2024).all()
+    eastern = table.set_index("REGION").loc["Eastern"]
+    assert eastern["ESTLOSS"] == 400.0
+    assert eastern["TOTDISP"] == 9000.0 + 200.0 + 50.0
+    assert eastern["DIRCTUSE"] == 60.0 + 190.0
+    # eGRID's formula gives OGE's grid gross loss in every row, as a percentage with
+    # two decimals (4.44%)
+    assert eastern["GGRSLOSS"] == 0.0444
+    results = pd.read_csv(results / "2024/grid_gross_loss/grid_gross_loss.csv")
+    results = results.dropna(subset="region").set_index("region")["grid_gross_loss"]
+    assert table["GGRSLOSS"].to_numpy() == pytest.approx(
+        results.loc[["eastern", "maui", "united_states"]].to_numpy(), abs=0.00005
+    )
+
+
+def test_grid_gross_loss_table_before_first_year(results):
+    """Grid gross loss isn't calculated before 2016, so the sheet should have no rows,
+    rather than reading a results file that doesn't exist.
+    """
+    assert output_egrid_file.build_grid_gross_loss_table(2015, "2015/").empty
+
+
+def test_grid_gross_loss_table_unnamed_region(results):
+    """A grid gross loss region without a name on the sheet (for example, a new
+    interconnection) should raise an error, so it isn't written without a name.
+    """
+    path = results / "2024/grid_gross_loss/grid_gross_loss.csv"
+    grid_gross_loss = pd.read_csv(path)
+    grid_gross_loss.loc[0, "region"] = "new_grid"
+    grid_gross_loss.to_csv(path, index=False)
+
+    with pytest.raises(ValueError, match="new_grid"):
+        output_egrid_file.build_grid_gross_loss_table(2024, "2024/")
+
+
 def test_egrid_tables_have_every_column(results):
     tables = output_egrid_file.build_egrid_tables(2024, "2024/")
     assert list(tables) == EGRID_SHEETS
@@ -1000,6 +1065,7 @@ def test_egrid_tables_have_every_column(results):
     assert list(tables["NRL"]["NERC"]) == ["TRE", "WECC"]
     # the eGRID subregion sheet is not filled yet
     assert tables["SRL"].empty
+    assert list(tables["GGL"]["REGION"]) == ["Eastern", "Maui", "U.S."]
     # the plant sheet counts each plant's units and generators
     plants = tables["PLNT"].set_index("ORISPL")
     assert plants.loc[1, ["NUMUNT", "NUMGEN"]].tolist() == [2, 1]
