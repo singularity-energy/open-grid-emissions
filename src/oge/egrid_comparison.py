@@ -4,6 +4,8 @@ eGRID's published values are calculated with eGRID's own methods and inputs, whi
 differ from OGE's. So each comparison recalculates eGRID's values with eGRID's method
 from the same source data that OGE uses, to check that OGE's data reproduces eGRID, and
 to show how much of any difference between OGE and eGRID comes from the methods.
+`compare_results_to_egrid` runs every comparison and writes them to the data quality
+metrics.
 """
 
 import os
@@ -12,8 +14,14 @@ import numpy as np
 import pandas as pd
 
 import oge.load_data as load_data
-from oge.filepaths import downloads_folder
-from oge.grid_gross_loss import NATIONAL_REGION, keep_states_and_dc
+import oge.output_data as output_data
+from oge.column_checks import apply_dtypes
+from oge.filepaths import downloads_folder, results_folder
+from oge.grid_gross_loss import (
+    EARLIEST_GRID_GROSS_LOSS_YEAR,
+    NATIONAL_REGION,
+    keep_states_and_dc,
+)
 from oge.logging_util import get_logger
 
 logger = get_logger(__name__)
@@ -30,9 +38,48 @@ GRID_GROSS_LOSS_VALUES = [
 EGRID_NATIONAL_REGION = "U.S."
 
 
+def compare_results_to_egrid(year: int, path_prefix: str, skip_outputs: bool = False):
+    """This is the coordinating function for comparing OGE's results with eGRID's data
+    file, and writing each comparison to the data quality metrics.
+
+    Each comparison reads OGE's results files for the year, like
+    `output_egrid_file.write_egrid_files`, so nothing is compared when outputs are
+    skipped. Only national grid gross loss is compared for now, from
+    `EARLIEST_GRID_GROSS_LOSS_YEAR`. Years without an eGRID data file (for example,
+    years that eGRID hasn't published yet) are skipped, rather than stopping the
+    pipeline.
+
+    Args:
+        year (int): the data year.
+        path_prefix (str): the year's folder in the results directory, e.g. "2024/".
+        skip_outputs (bool, optional): if True, nothing is compared or written.
+            Defaults to False.
+    """
+    if skip_outputs:
+        return
+    if not os.path.exists(downloads_folder(f"egrid/egrid{year}_data.xlsx")):
+        logger.info(
+            f"There's no eGRID data file for {year}, so OGE's results aren't compared "
+            "with eGRID."
+        )
+        return
+
+    if year >= EARLIEST_GRID_GROSS_LOSS_YEAR:
+        grid_gross_loss = pd.read_csv(
+            results_folder(f"{path_prefix}grid_gross_loss/grid_gross_loss.csv")
+        )
+        grid_gross_loss = apply_dtypes(grid_gross_loss)
+        output_data.output_data_quality_metrics(
+            compare_grid_gross_loss_to_egrid(year, grid_gross_loss),
+            "grid_gross_loss_egrid_comparison",
+            path_prefix,
+            skip_outputs,
+        )
+
+
 def compare_grid_gross_loss_to_egrid(
     year: int, grid_gross_loss: pd.DataFrame
-) -> pd.DataFrame | None:
+) -> pd.DataFrame:
     """This is the coordinating function for comparing OGE's data with eGRID's national
     grid gross loss.
 
@@ -46,23 +93,15 @@ def compare_grid_gross_loss_to_egrid(
 
     Args:
         year (int): the data year.
-        grid_gross_loss (pd.DataFrame): output of
-            `grid_gross_loss.calculate_grid_gross_loss`.
+        grid_gross_loss (pd.DataFrame): OGE's grid gross loss results, written by
+            `output_data.write_grid_gross_loss_results`.
 
     Returns:
-        pd.DataFrame | None: one row per value on eGRID's grid gross loss sheet (see
+        pd.DataFrame: one row per value on eGRID's grid gross loss sheet (see
             `GRID_GROSS_LOSS_VALUES`), with the columns `report_date`, `value`,
             `egrid_value` (published by eGRID), `recalculated_value` (eGRID's method
-            applied to OGE's data), `difference` and `percent_difference`. None if
-            there's no eGRID data file for `year`.
+            applied to OGE's data), `difference` and `percent_difference`.
     """
-    if not os.path.exists(downloads_folder(f"egrid/egrid{year}_data.xlsx")):
-        logger.info(
-            f"There's no eGRID data file for {year}, so grid gross loss isn't compared "
-            "with eGRID."
-        )
-        return None
-
     egrid_loss = load_data.load_egrid_grid_gross_loss(year)
     egrid_loss = egrid_loss[egrid_loss["region"] == EGRID_NATIONAL_REGION]
     national_grid_gross_loss = grid_gross_loss[
@@ -118,15 +157,17 @@ def calculate_egrid_grid_gross_loss(
     plus international imports, since net interstate exports add up to zero.
 
     Args:
-        national_grid_gross_loss (pd.DataFrame): the national row of
-            `grid_gross_loss.calculate_grid_gross_loss`.
+        national_grid_gross_loss (pd.DataFrame): the national row of OGE's grid gross
+            loss results.
         direct_use (float): output of `calculate_eia_direct_use`.
 
     Returns:
         pd.DataFrame: one row with the columns of `GRID_GROSS_LOSS_VALUES`.
     """
     national = national_grid_gross_loss.iloc[0]
-    losses = national["total_energy_losses_mwh"]
+    # OGE's losses add the estimated losses of short-form utilities to the losses
+    # reported on EIA-861, which are the only losses eGRID's method uses
+    losses = national["losses_mwh"] - national["short_form_losses_mwh"]
     total_disposition = (
         national["net_generation_mwh"] + national["international_imports_mwh"]
     )

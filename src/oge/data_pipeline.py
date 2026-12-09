@@ -17,6 +17,7 @@ import shutil
 import oge.data_cleaning as data_cleaning
 import oge.consumed as consumed
 import oge.download_data as download_data
+import oge.egrid_comparison as egrid_comparison
 import oge.eia930 as eia930
 import oge.eia930a as eia930a
 import oge.emissions as emissions
@@ -598,12 +599,15 @@ def main(args):
             grid_gross_loss_data, path_prefix, args.skip_outputs
         )
 
-    # 15. Export annual results in the eGRID format
+    # 15. Export annual results in the eGRID format and compare them with eGRID
     ####################################################################################
     # this only reads the annual and monthly results written above, so it doesn't
     # need to wait for the hourly data
-    logger.info("15. Exporting annual results in the eGRID format")
+    logger.info(
+        "15. Exporting annual results in the eGRID format and comparing them with eGRID"
+    )
     output_egrid_file.write_egrid_files(year, path_prefix, args.skip_outputs)
+    egrid_comparison.compare_results_to_egrid(year, path_prefix, args.skip_outputs)
 
     # calculate hourly outputs for years after 2019
     if year >= earliest_hourly_data_year:
