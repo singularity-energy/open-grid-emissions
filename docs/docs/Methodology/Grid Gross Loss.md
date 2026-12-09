@@ -102,6 +102,8 @@ On the disposition side, the energy entering the grid is the energy delivered to
 energy entering the grid = delivered energy + international exports + losses + unaccounted electricity
 ```
 
+<!-- TODO: the values in this file's results tables (this table, "Results", "Results by interconnection", and the OGE row of "Reproducing eGRID's national GGL") were calculated before plants missing from the plant attributes table (mostly Frontera) were left out of grid gross loss. Recalculate them for 2016-2025 from the pipeline's grid_gross_loss.csv results once the pipeline has been rerun for each year. For example, 2024 national GGL is now 4.544% (energy entering the grid 4,200.7 TWh, unaccounted 26.7 TWh), Eastern 4.38%, and ERCOT 3.25%. -->
+
 | TWh | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Delivered energy | 3,763.2 | 3,718.2 | 3,859.5 | 3,803.2 | 3,715.9 | 3,799.1 | 3,916.0 | 3,864.1 | 3,963.7 | 4,067.8 |
