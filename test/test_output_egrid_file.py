@@ -525,11 +525,19 @@ def test_plant_ozone_season_and_combustion_heat_input(results):
 
 
 def test_plant_generation_by_fuel(results):
+    """Each plant's generation by fuel should split its subplants' net generation among
+    the fuels they generated from in EIA-923, so the plant sheet shows the fuels each
+    plant actually used, while the regional sheets group the same subplants by primary
+    fuel.
+
+    Plant 1's gas subplant generated 10 of its 600 MWh in January from coal in EIA-923,
+    and has no EIA-923 data in June, so its June generation is assigned to its primary
+    fuel.
+    """
     plants = output_egrid_file.build_plant_table(2024, "2024/").set_index("ORISPL")
-    # each subplant's generation counts toward the groups of its OGE fuel category
-    assert plants.loc[1, "PLGENAGS"] == 1000.0
+    assert plants.loc[1, "PLGENAGS"] == 990.0
     assert plants.loc[1, "PLGENASO"] == 30.0
-    assert plants.loc[1, "PLGENACL"] == 0
+    assert plants.loc[1, "PLGENACL"] == 10.0
     assert plants.loc[1, "PLGENATN"] == 1000.0
     assert plants.loc[1, "PLGENATR"] == 30.0
     assert plants.loc[1, "PLGENATH"] == 30.0
@@ -537,6 +545,149 @@ def test_plant_generation_by_fuel(results):
     assert plants.loc[1, "PLGENACN"] == 30.0
     assert plants.loc[2, "PLGENASO"] == 500.0
     assert plants.loc[2, "PLGENACY"] == 0
+
+
+def test_generation_by_fuel_splits_eia923_fuels(results):
+    """Each subplant-month's net generation should be split by the shares of its EIA-923
+    net generation from each eGRID fuel category, and assigned to its primary fuel's
+    category where EIA-923 can't split it.
+
+    The split keeps OGE's net generation, which can come from CEMS and differ from
+    EIA-923's, while counting secondary fuels in their own fuel groups, as eGRID does.
+
+    - Subplant 1 generated from gas, coal and municipal solid waste in EIA-923, so its
+      OGE generation is split by their shares, and all of it is combustion.
+    - Subplant 2's EIA-923 fuels have opposite signs, and subplant 3's EIA-923 total is
+      negative, so neither is split.
+    - Subplant 4 has no EIA-923 data and blank net generation, which stays blank only
+      in its primary fuel's groups.
+    """
+    pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 1, 1, 1, 1],
+            "subplant_id": [1, 1, 1, 2, 2, 3],
+            "report_date": ["2024-01-01"] * 6,
+            "energy_source_code": ["NG", "BIT", "MSW", "NG", "SUN", "NG"],
+            "net_generation_mwh": [50.0, 25.0, 25.0, -5.0, 20.0, -10.0],
+        }
+    ).to_csv(results / "outputs/2024/subplant_eia923_2024.csv.zip", index=False)
+    subplants = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 1, 1],
+            "subplant_id": [1, 2, 3, 4],
+            "report_date": pd.to_datetime(["2024-01-01"] * 4),
+            "net_generation_mwh": [200.0, 50.0, -10.0, np.nan],
+            output_egrid_file.EGRID_FUEL_CATEGORY: ["gas", "solar", "gas", "gas"],
+        }
+    )
+    split = output_egrid_file.split_by_eia923_fuel(
+        subplants,
+        output_egrid_file.calculate_eia923_fuel_shares(
+            "2024/", 2024, "net_generation_mwh"
+        ),
+        "net_generation_mwh",
+        output_egrid_file.GENERATION_BY_FUEL_COLUMNS,
+    )
+    split = split.set_index("subplant_id")
+    # subplant 1's OGE generation is split by its EIA-923 shares
+    assert split.loc[1, "net_generation_mwh_gas"] == 100.0
+    assert split.loc[1, "net_generation_mwh_coal"] == 50.0
+    assert split.loc[1, "net_generation_mwh_biomass"] == 50.0
+    assert split.loc[1, "net_generation_mwh_combustion"] == 200.0
+    assert split.loc[1, "net_generation_mwh_renewable"] == 50.0
+    # subplants 2 and 3 are assigned to their primary fuel
+    assert split.loc[2, "net_generation_mwh_solar"] == 50.0
+    assert split.loc[2, "net_generation_mwh_gas"] == 0
+    assert split.loc[3, "net_generation_mwh_gas"] == -10.0
+    # subplant 4's blank generation is blank in its groups and zero in the others
+    assert pd.isna(split.loc[4, "net_generation_mwh_gas"])
+    assert pd.isna(split.loc[4, "net_generation_mwh_combustion"])
+    assert split.loc[4, "net_generation_mwh_coal"] == 0
+    # the split keeps each subplant's net generation
+    fuels = [
+        f"net_generation_mwh_{fuel}" for fuel in output_egrid_file.EGRID_FUEL_CATEGORIES
+    ]
+    assert split.loc[[1, 2, 3], fuels].sum(axis=1).tolist() == [200.0, 50.0, -10.0]
+
+
+@pytest.fixture
+def solar_thermal_results(results):
+    """The results fixture with plant 2's solar subplant changed to a solar thermal
+    plant with gas backup, like Ivanpah.
+
+    In EIA-923, the subplant burned gas for 60% of its June fuel consumed (EIA-923
+    reports solar thermal's heat equivalent as fuel consumed) and generated 10% of its
+    June net generation from gas. Its primary fuel is still solar.
+    """
+    path = results / "outputs/2024/subplant_eia923_2024.csv.zip"
+    eia923 = pd.read_csv(path)
+    eia923 = pd.concat(
+        [
+            eia923[eia923["plant_id_eia"] == 1],
+            pd.DataFrame(
+                {
+                    "plant_id_eia": [2, 2],
+                    "subplant_id": [1, 1],
+                    "report_date": ["2024-06-01"] * 2,
+                    "energy_source_code": ["NG", "SUN"],
+                    "net_generation_mwh": [50.0, 450.0],
+                    "fuel_consumed_mmbtu": [600.0, 400.0],
+                }
+            ),
+        ]
+    )
+    eia923.to_csv(path, index=False)
+    return results
+
+
+def test_plant_combustion_heat_input_splits_eia923_fuels(solar_thermal_results):
+    """Each plant's combustion heat input should split its subplants' heat input by the
+    fuels they consumed in EIA-923, on the same basis as the plant's combustion
+    generation, so that the plant's heat rate and input rates describe the fuels it
+    burned.
+
+    Before the split, plant 2's solar thermal subplant had no combustion heat input or
+    generation, because its primary fuel is solar. The regional sheets still group it
+    with solar, since they describe fleets.
+    """
+    plants = output_egrid_file.build_plant_table(2024, "2024/").set_index("ORISPL")
+    # 60% of the subplant's 1000 MMBtu of heat input is combustion, all in June
+    assert plants.loc[2, "PLHTIAN"] == pytest.approx(600.0)
+    assert plants.loc[2, "PLHTIOZ"] == pytest.approx(600.0)
+    assert plants.loc[2, "PLHTIOZT"] == 1000.0
+    # 10% of its 500 MWh is gas, which is combustion generation
+    assert plants.loc[2, "PLGENAGS"] == pytest.approx(50.0)
+    assert plants.loc[2, "PLGENASO"] == pytest.approx(450.0)
+    assert plants.loc[2, "PLGENACY"] == pytest.approx(50.0)
+    # the heat rate divides combustion heat input by combustion generation, in Btu/kWh
+    assert plants.loc[2, "PLHTRT"] == pytest.approx(600.0 * 1000 / 50.0)
+    # plant 1's fuels are all combustion, so its combustion heat input doesn't change
+    assert plants.loc[1, "PLHTIAN"] == 10000.0
+    # the regional sheets group the subplant with solar
+    states = output_egrid_file.build_region_table(2024, "2024/", "ST")
+    states = states.set_index("PSTATABB")
+    assert states.loc["AZ", "STHTIAN"] == 0
+    assert states.loc["AZ", "STGENASO"] == 500.0
+
+
+def test_plant_cems_heat_input_is_combustion(solar_thermal_results):
+    """Heat input measured by CEMS should all count as combustion heat input, rather
+    than being split by EIA-923's fuel consumed.
+
+    CEMS only measures the fuel burned in combustion units, while EIA-923 also reports
+    solar thermal's heat equivalent as fuel consumed. Splitting Ivanpah's CEMS heat
+    input, which is all gas, by EIA-923's shares kept only 17% of it, and made its CO2
+    input rate about five times the gas emission factor.
+    """
+    path = solar_thermal_results / "2024/plant_data/plant_metadata.csv"
+    metadata = pd.read_csv(path)
+    metadata.loc[metadata["plant_id_eia"] == 2, "data_source"] = "CEMS"
+    metadata.to_csv(path, index=False)
+    plants = output_egrid_file.build_plant_table(2024, "2024/").set_index("ORISPL")
+    assert plants.loc[2, "PLHTIAN"] == 1000.0
+    assert plants.loc[2, "PLHTIOZ"] == 1000.0
+    # generation is still split by EIA-923's net generation
+    assert plants.loc[2, "PLGENACY"] == pytest.approx(50.0)
 
 
 def test_fuel_groups_use_egrid_fuel_categories():
@@ -887,7 +1038,9 @@ def test_region_tables(results):
     BA, split into eGRID's fuel categories, the same way the state sheet sums them by
     state.
 
-    - Each BA sums the subplants of its plants, by eGRID fuel category.
+    - Each BA sums the subplants of its plants, by the eGRID fuel category of their
+      primary fuel, so a subplant's secondary fuels are not split out as they are on
+      the plant sheet.
     - Combustion heat input sums only the combustion fuel categories.
     - The ozone season sums May to September.
     - Rates by fuel type divide each fuel group's emissions by its generation or heat
@@ -898,9 +1051,11 @@ def test_region_tables(results):
     assert ba.index.tolist() == ["BA1", "BA2"]
     assert ba.loc["BA1", "BANGENAN"] == 1030.0
     assert ba.loc["BA1", "BACO2AN"] == 5.0
+    # generation by fuel groups subplants by primary fuel, so BA1's gas subplant's
+    # EIA-923 coal counts as gas
     assert ba.loc["BA1", "BAGENAGS"] == 1000.0
     assert ba.loc["BA1", "BAGENASO"] == 30.0
-    # BA1 has no coal or other generation, and BA2 only has solar
+    # BA1 has no coal-fleet or other generation, and BA2 only has solar
     assert ba.loc["BA1", "BAGENACL"] == 0
     assert ba.loc["BA1", "BAGENAOP"] == 0
     assert ba.loc["BA2", "BAGENASO"] == 500.0
@@ -937,15 +1092,20 @@ def test_region_tables_use_egrid_fuel_categories(results):
     """The regional sheets should split generation by eGRID's fuel categories, while
     their totals stay the same as OGE's.
 
-    Plant 1's gas subplant is given blast furnace gas as its primary fuel, which OGE
-    counts as natural gas and eGRID as other fossil, and its solar subplant becomes a
-    battery, which OGE counts as storage and eGRID as other unknown/purchased fuel.
+    Plant 1's gas subplant is given blast furnace gas as its primary fuel and EIA-923
+    fuel, which OGE counts as natural gas and eGRID as other fossil, and its solar
+    subplant becomes a battery, which OGE counts as storage and eGRID as other
+    unknown/purchased fuel.
     """
     path = results / "2024/plant_data/subplant_attributes.csv"
     subplants = pd.read_csv(path)
     subplants["subplant_primary_fuel"] = ["BFG", "MWH", "SUN"]
     subplants["subplant_primary_prime_mover_code"] = ["ST", "BA", "PV"]
     subplants.to_csv(path, index=False)
+    path = results / "outputs/2024/subplant_eia923_2024.csv.zip"
+    eia923 = pd.read_csv(path)
+    eia923["energy_source_code"] = ["BFG", "BFG", "MWH", "SUN"]
+    eia923.to_csv(path, index=False)
     ba = output_egrid_file.build_region_table(2024, "2024/", "BA").set_index("BACODE")
     # the totals don't change
     assert ba.loc["BA1", "BANGENAN"] == 1030.0
@@ -991,7 +1151,7 @@ def test_state_table(results):
     assert states.loc["TX", "STGENAGS"] == 1000.0
     assert states.loc["TX", "STGENASO"] == 30.0
     assert states.loc["AZ", "STGENASO"] == 500.0
-    # Texas has no coal, and Arizona has no combustion heat input
+    # Texas has no coal fleet, and Arizona has no combustion heat input
     assert states.loc["TX", "STGENACL"] == 0
     assert states.loc["AZ", "STHTIAN"] == 0
     assert states.loc["TX", "STHTIAN"] == 10000.0
