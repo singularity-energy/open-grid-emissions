@@ -41,7 +41,11 @@ OGE also publishes each year's annual results in the layout of EPA's eGRID data 
 * **Plant (PLNT)**: plants, from OGE's plant results and plant attributes.
 * **State (ST), balancing authority (BA), NERC region (NRL), and U.S. (US)**: states and NERC regions are summed from OGE's subplant results, using each plant's `state` and `nerc_region` in the plant static attributes, and balancing authorities and the U.S. come from OGE's power sector results. Nonbaseload values on all four sheets are summed from the plant sheet, using each plant's nonbaseload factor (see [Nonbaseload Emission Rates](../Methodology/Emissions%20Calculations/Nonbaseload%20Emission%20Rates.md)).
 
-The eGRID subregion (SRL) and grid gross loss (GGL) sheets are included but empty, and columns that OGE does not calculate yet are blank, with their headers grayed out. The values follow OGE's methods, fuel categories, and plant IDs, so they don't match eGRID exactly. See [Comparison to eGRID](Comparison%20to%20eGRID.md) for the differences and for the fields that OGE does not fill yet.
+* **Grid gross loss (GGL)**: OGE's grid gross loss for each interconnection and the U.S., from OGE's grid gross loss results (see below).
+
+The eGRID subregion (SRL) sheet is included but empty, and columns that OGE does not calculate yet are blank, with their headers grayed out. The values follow OGE's methods, fuel categories, and plant IDs, so they don't match eGRID exactly. See [Comparison to eGRID](Comparison%20to%20eGRID.md) for the differences and for the fields that OGE does not fill yet.
+
+From 2016 onward, OGE also publishes the annual grid gross loss (the share of the electricity entering the grid that is lost in transmission and distribution) of each interconnection and of the U.S., with the supply and disposition of electricity it is calculated from. Each year's results include a `grid_gross_loss` folder with a single file, `grid_gross_loss.csv`, in MWh only. See [Grid Gross Loss](../Methodology/Grid%20Gross%20Loss.md) for the method and the [data dictionary](#grid-gross-loss-table) below for its columns.
 
 <!-- theme: info -->
 
@@ -97,6 +101,27 @@ plant_retirement_date | date | Date of the scheduled or effected retirement of t
 distribution_flag | boolean | Indicates whether a plant is connected to the distribution grid (<= 60kV interconnection) | EIA-860
 timezone | string | IANA timezone name for the local timezone where the plant is physically located | EIA-860
 data_availability | string | identifies whether this plant only reports to EIA, only reports to CEMS, or reports to both EIA and CEMS | Derived from EIA and CEMS data
+
+### Grid Gross Loss Table
+
+This table has one row for each interconnection and one for the U.S. in a year, with the supply and disposition of electricity in each and its grid gross loss (see [Grid Gross Loss](../Methodology/Grid%20Gross%20Loss.md)). Grid gross loss is `losses_mwh` divided by the energy entering the grid: `net_generation_mwh` plus `international_imports_mwh` and `interregional_imports_mwh`, minus `self_supplied_direct_use_mwh` and `customer_sited_sales_mwh`. The energy entering the grid also equals the sum of its disposition: `delivered_energy_mwh`, `international_exports_mwh`, `interregional_exports_mwh`, `losses_mwh`, and `unaccounted_mwh`.
+
+Field Name | Type | Description | Source
+---------|----------|---------|---------
+report_date | date | The first day of the data year | 
+region | string | The interconnection, named as in the `interconnection` column of the plant static attributes table, with Alaska's isolated grids grouped as `alaska_isolated`, or `united_states` for the U.S. Maui's grid includes Molokai and Lanai, since their sales and losses are reported together with Maui's | [Calculated](../Methodology/Grid%20Gross%20Loss.md#grid-gross-loss-by-interconnection)
+net_generation_mwh | float | Net generation of the plants in the region | EIA-923
+international_imports_mwh | float | Imports from Canada and Mexico | EIA-111, EIA-930
+interregional_imports_mwh | float | Imports from other interconnections. Zero for the U.S. | EIA-930
+self_supplied_direct_use_mwh | float | Electricity that plants generate and use on site, which never enters the grid | EIA-923
+customer_sited_sales_mwh | float | Sales of plants sited at their customers, which never enter the grid | EIA-861
+delivered_energy_mwh | float | Retail sales and other electricity delivered over the grid to end users | EIA-861
+international_exports_mwh | float | Exports to Canada and Mexico | EIA-111, EIA-930
+interregional_exports_mwh | float | Exports to other interconnections. Zero for the U.S. | EIA-930
+losses_mwh | float | Transmission and distribution losses: the losses that utilities report, plus the estimated losses of short-form utilities | EIA-861, [Calculated](../Methodology/Grid%20Gross%20Loss.md#estimated-losses-of-short-form-utilities)
+short_form_losses_mwh | float | The estimated losses of short-form utilities, which are included in `losses_mwh` | [Calculated](../Methodology/Grid%20Gross%20Loss.md#estimated-losses-of-short-form-utilities)
+unaccounted_mwh | float | Electricity entering the grid that isn't delivered, exported, or lost, as calculated from the reported data. Can be negative | [Calculated](../Methodology/Grid%20Gross%20Loss.md#unaccounted-electricity)
+grid_gross_loss | float | `losses_mwh` divided by the energy entering the grid, as a fraction | [Calculated](../Methodology/Grid%20Gross%20Loss.md)
 
 ### Plant Metadata Table
 
