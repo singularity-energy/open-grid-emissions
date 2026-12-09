@@ -1054,9 +1054,10 @@ def assign_interconnections(
       to its sales in each interconnection (see
       `allocate_utility_losses_to_interconnections`).
     - Plants' net generation and direct use go to the plant's interconnection in the
-      plant attributes table (see `assign_plant_interconnection`). Plants that aren't
-      in it are split in proportion to the net generation of the other plants in
-      their state.
+      plant attributes table. Plants on Alaska's small isolated grids are grouped as
+      "alaska_isolated", and plants on Molokai and Lanai are in Maui's region. Plants
+      that aren't in the plant attributes table are left out, like the rest of OGE's
+      data.
     - EIA's state-level estimates of net generation are split in proportion to the
       net generation of the state's plants that use the same fuel (see
       `allocate_state_fuel_increments`).
@@ -1091,38 +1092,36 @@ def assign_interconnections(
         utility_losses, reconciled_sales, operational_data, utility_interconnection
     )
 
-    # assign each plant to an interconnection. Plants that aren't in the plant
-    # attributes table (for example, plants that OGE leaves out because they aren't
-    # connected to the U.S. grid, but whose net generation EIA counts) are split by the
-    # net generation of the other plants in their state.
-    plants = pd.concat(
-        [generation_fuel[["plant_id_eia"]], source_and_disposition[["plant_id_eia"]]],
-        ignore_index=True,
-    ).drop_duplicates()
-    plant_interconnection = assign_plant_interconnection(plants, plant_attributes)
+    # assign each plant to its interconnection in the plant attributes table. Plants on
+    # Alaska's small isolated grids and on Molokai and Lanai have no interconnection.
+    # The Alaska plants are grouped as "alaska_isolated", and the Molokai and Lanai
+    # plants are in Maui's region, since Maui Electric reports their sales and losses
+    # together with Maui's.
+    plant_region = plant_attributes.copy()[["plant_id_eia", "state", "interconnection"]]
+    plant_region["region"] = plant_region["interconnection"].fillna(
+        plant_region["state"].map({"AK": "alaska_isolated", "HI": "maui"})
+    )
+    plant_region = plant_region[["plant_id_eia", "state", "region"]]
+    # plants that aren't in the plant attributes table are deliberately left out of
+    # OGE's data (for example, because they aren't connected to the U.S. grid), so
+    # they're left out here too
+    left_out = ~generation_fuel["plant_id_eia"].isin(plant_region["plant_id_eia"])
+    if left_out.any():
+        logger.info(
+            f"Leaving out {generation_fuel.loc[left_out, 'plant_id_eia'].nunique()} "
+            "plants that aren't in the plant attributes table, with "
+            f"{generation_fuel.loc[left_out, 'net_generation_mwh'].sum():,.0f} MWh of "
+            "net generation"
+        )
     generation_fuel = generation_fuel.merge(
-        plant_interconnection, on="plant_id_eia", how="left", validate="m:1"
-    )
-    plant_state_shares = calculate_region_shares(
-        generation_fuel[generation_fuel["region"].notna()],
-        ["state"],
-        "net_generation_mwh",
-    )
-    generation_fuel = split_by_region_shares(
-        generation_fuel, plant_state_shares, ["state"], ["net_generation_mwh"]
+        plant_region, on="plant_id_eia", how="inner", validate="m:1"
     )
     # the sources and dispositions file has its own state for each plant
     source_and_disposition = source_and_disposition.merge(
-        plant_interconnection[["plant_id_eia", "region"]],
+        plant_region[["plant_id_eia", "region"]],
         on="plant_id_eia",
-        how="left",
+        how="inner",
         validate="m:1",
-    )
-    source_and_disposition = split_by_region_shares(
-        source_and_disposition,
-        plant_state_shares,
-        ["state"],
-        ["gross_generation_mwh", "incoming_electricity_mwh", "direct_use_mwh"],
     )
     state_fuel_increments = allocate_state_fuel_increments(
         state_fuel_increments, generation_fuel
@@ -1131,7 +1130,7 @@ def assign_interconnections(
     # international trade comes from Form EIA-111, and the interchange between
     # interconnections from EIA-930
     international_trade = load_data.load_eia_international_trade(year, by_country=True)
-    interchange = calculate_interconnection_interchange(eia930_interchange, year)
+    interchange = aggregate_eia930_interchange(eia930_interchange, year)
     trade = calculate_region_trade(international_trade, interchange)
 
     return (
@@ -1450,62 +1449,6 @@ def split_by_region_shares(
     return split
 
 
-def assign_plant_interconnection(
-    plants: pd.DataFrame, plant_attributes: pd.DataFrame
-) -> pd.DataFrame:
-    """Finds the interconnection of each plant for grid gross loss.
-
-    Plants are assigned to the interconnection in the plant attributes table (see
-    `helpers.add_plant_interconnection`), with two changes, so that each plant's
-    generation is in the same region as the sales and losses of the utility that serves
-    it:
-    - Plants on Alaska's small isolated grids, which have no interconnection, are
-      grouped as "alaska_isolated".
-    - Plants on Molokai and Lanai, which have no interconnection, are in Maui's region,
-      since Maui Electric serves both islands and reports their sales and losses
-      together with Maui's.
-
-    Plants that aren't in the plant attributes table are left without a region.
-
-    Args:
-        plants (pd.DataFrame): table with a `plant_id_eia` column.
-        plant_attributes (pd.DataFrame): the plant attributes table, with the columns
-            `plant_id_eia` and `interconnection`.
-
-    Returns:
-        pd.DataFrame: one record per plant, with the columns `plant_id_eia`, `state`
-            and `region` (its interconnection).
-    """
-    # the plant attributes table leaves out some plants, so the state comes from PUDL
-    plant_states = load_data.load_pudl_table(
-        "core_eia__entity_plants", columns=["plant_id_eia", "state"]
-    )
-    plants = plants.merge(plant_states, on="plant_id_eia", how="left", validate="1:1")
-    plants = plants.merge(
-        plant_attributes[["plant_id_eia", "interconnection"]],
-        on="plant_id_eia",
-        how="left",
-        indicator=True,
-        validate="1:1",
-    )
-
-    # only plants in the plant attributes table are on the grids without an
-    # interconnection. The others are placed by their state later.
-    no_interconnection = (plants["_merge"] == "both") & plants["interconnection"].isna()
-    plants.loc[no_interconnection & (plants["state"] == "AK"), "interconnection"] = (
-        "alaska_isolated"
-    )
-    plants.loc[no_interconnection & (plants["state"] == "HI"), "interconnection"] = (
-        "maui"
-    )
-    plants = plants.rename(columns={"interconnection": "region"})
-    plants = plants[["plant_id_eia", "state", "region"]]
-
-    plants = apply_dtypes(plants)
-
-    return plants
-
-
 def allocate_state_fuel_increments(
     state_fuel_increments: pd.DataFrame, generation_fuel: pd.DataFrame
 ) -> pd.DataFrame:
@@ -1582,11 +1525,9 @@ def allocate_state_fuel_increments(
     return increments
 
 
-def calculate_interconnection_interchange(
-    interchange: pd.DataFrame, year: int
-) -> pd.DataFrame:
-    """Calculates the electricity that flowed between interconnections, and between
-    each interconnection and Canada or Mexico, from EIA-930.
+def aggregate_eia930_interchange(interchange: pd.DataFrame, year: int) -> pd.DataFrame:
+    """Aggregates EIA-930's hourly interchange between BAs to the annual flows between
+    interconnections, and between each interconnection and Canada or Mexico.
 
     EIA-930 reports each BA's hourly interchange with each neighboring BA (positive
     for exports). Each BA's interchange with BAs in other regions is summed by region
@@ -1692,7 +1633,7 @@ def calculate_region_trade(
     Args:
         international_trade (pd.DataFrame): output of
             `load_data.load_eia_international_trade` with `by_country=True`.
-        interchange (pd.DataFrame): output of `calculate_interconnection_interchange`.
+        interchange (pd.DataFrame): output of `aggregate_eia930_interchange`.
 
     Returns:
         pd.DataFrame: one record per region with the columns `report_date`, `region`,

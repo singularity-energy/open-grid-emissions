@@ -1114,43 +1114,105 @@ def test_allocate_utility_losses_to_interconnections(utility_interconnection):
         assert result[column].sum() == pytest.approx(utility_losses[column].sum())
 
 
-def test_assign_plant_interconnection(monkeypatch):
-    """Plants should get their interconnection from the plant attributes table, with
-    the grid gross loss regions for plants that have none.
+def test_assign_interconnections_assigns_plants(monkeypatch):
+    """Plants should get their region from the plant attributes table, with the grid
+    gross loss regions for plants that have no interconnection, and plants that aren't
+    in the plant attributes table should be left out, like the rest of OGE's data.
 
     - Plant 1 (TX) is in ERCOT and plant 2 (AK) on the Railbelt.
-    - Plant 3 (AK) has no interconnection in the plant attributes table, so it's on
-      one of Alaska's small isolated grids.
+    - Plant 3 (AK) has no interconnection, so it's on one of Alaska's small isolated
+      grids.
     - Plant 4 (HI) has no interconnection, so it's on Molokai or Lanai, in Maui's
-      region.
-    - Plant 5 (AK) isn't in the plant attributes table, so it has no region, rather than
-      being assumed to be on an isolated grid. It's placed by its state later.
+      region, since Maui Electric reports their sales and losses with Maui's.
+    - Plant 5 (TX) isn't in the plant attributes table (for example, a plant that
+      isn't connected to the U.S. grid), so its generation and direct use are left
+      out.
+
+    The utility and trade steps are replaced with stubs, since they're tested
+    separately.
     """
-    plant_states = pd.DataFrame(
-        {"plant_id_eia": [1, 2, 3, 4, 5], "state": ["TX", "AK", "AK", "HI", "AK"]}
+    for function in [
+        "allocate_utility_losses_to_interconnections",
+        "aggregate_eia930_interchange",
+        "calculate_region_trade",
+    ]:
+        monkeypatch.setattr(grid_gross_loss, function, lambda *args: args[0])
+    monkeypatch.setattr(
+        grid_gross_loss.load_data, "load_utility_interconnection", lambda: None
     )
     monkeypatch.setattr(
         grid_gross_loss.load_data,
-        "load_pudl_table",
-        lambda table_name, columns: plant_states[columns],
+        "load_eia_international_trade",
+        lambda year, by_country: pd.DataFrame(),
     )
-    plant_attributes = pd.DataFrame(
-        {
-            "plant_id_eia": [1, 2, 3, 4],
-            "interconnection": ["ercot", "railbelt", np.nan, np.nan],
-        }
+    plant_attributes = apply_dtypes(
+        pd.DataFrame(
+            {
+                "plant_id_eia": [1, 2, 3, 4],
+                "state": ["TX", "AK", "AK", "HI"],
+                "interconnection": ["ercot", "railbelt", np.nan, np.nan],
+            }
+        )
     )
-    result = grid_gross_loss.assign_plant_interconnection(
-        plant_states[["plant_id_eia"]], plant_attributes
-    ).set_index("plant_id_eia")
+    generation_fuel = apply_dtypes(
+        pd.DataFrame(
+            {
+                "report_date": [REPORT_DATE] * 5,
+                "plant_id_eia": [1, 2, 3, 4, 5],
+                "energy_source_code": ["NG"] * 5,
+                "net_generation_mwh": [100.0, 200.0, 30.0, 4.0, 500.0],
+            }
+        )
+    )
+    source_and_disposition = apply_dtypes(
+        pd.DataFrame(
+            {
+                "report_date": [REPORT_DATE] * 2,
+                "plant_id_eia": [1, 5],
+                "state": ["TX", "TX"],
+                "gross_generation_mwh": [100.0, 500.0],
+                "incoming_electricity_mwh": [0.0, 0.0],
+                "direct_use_mwh": [10.0, 50.0],
+            }
+        )
+    )
+    state_fuel_increments = apply_dtypes(
+        pd.DataFrame(
+            {
+                "report_date": [REPORT_DATE],
+                "state": ["TX"],
+                "energy_source_code": ["NG"],
+                "net_generation_mwh": [20.0],
+            }
+        )
+    )
 
-    assert result.loc[1, "region"] == "ercot"
-    assert result.loc[2, "region"] == "railbelt"
-    assert result.loc[3, "region"] == "alaska_isolated"
-    assert result.loc[4, "region"] == "maui"
-    # plants that aren't in the plant attributes table have no region
-    assert pd.isna(result.loc[5, "region"])
-    assert result.loc[5, "state"] == "AK"
+    _, generation_fuel, state_fuel_increments, source_and_disposition, _ = (
+        grid_gross_loss.assign_interconnections(
+            2023,
+            pd.DataFrame(),
+            pd.DataFrame(),
+            pd.DataFrame(),
+            generation_fuel,
+            state_fuel_increments,
+            source_and_disposition,
+            plant_attributes,
+            pd.DataFrame(),
+        )
+    )
+
+    regions = generation_fuel.set_index("plant_id_eia")["region"]
+    assert regions.to_dict() == {
+        1: "ercot",
+        2: "railbelt",
+        3: "alaska_isolated",
+        4: "maui",
+    }
+    # the plant that isn't in the plant attributes table is left out
+    assert list(source_and_disposition["plant_id_eia"]) == [1]
+    assert source_and_disposition["region"].iloc[0] == "ercot"
+    # Texas's estimate goes to its only remaining natural gas plant's region
+    assert list(state_fuel_increments["region"]) == ["ercot"]
 
 
 def test_allocate_state_fuel_increments(caplog):
@@ -1215,7 +1277,7 @@ def test_allocate_state_fuel_increments(caplog):
     assert result["net_generation_mwh"].sum() == pytest.approx(105.0)
 
 
-def test_calculate_interconnection_interchange():
+def test_aggregate_eia930_interchange():
     """Flows between regions should be netted in each hour, averaging the two regions'
     reports of the same flow, and summed over the year in each direction.
 
@@ -1253,7 +1315,7 @@ def test_calculate_interconnection_interchange():
             "interchange_mwh",
         ],
     )
-    result = grid_gross_loss.calculate_interconnection_interchange(interchange, 2023)
+    result = grid_gross_loss.aggregate_eia930_interchange(interchange, 2023)
     flows = result.set_index(["exporting_region", "importing_region"])[
         "interchange_mwh"
     ]
