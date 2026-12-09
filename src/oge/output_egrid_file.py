@@ -58,24 +58,23 @@ logger = get_logger(__name__)
 # as gas, blast furnace and other gases as other fossil, municipal solid waste as
 # biomass, batteries as other unknown/purchased fuel, and pumped storage as hydro
 EGRID_FUEL_CATEGORY = "fuel_category_egrid"
+# eGRID's fuel categories, as in the fuel_category_egrid column
+EGRID_FUEL_CATEGORIES = [
+    "coal",
+    "oil",
+    "gas",
+    "nuclear",
+    "hydro",
+    "biomass",
+    "wind",
+    "solar",
+    "geothermal",
+    "other_fossil",
+    "other",
+]
 # eGRID fuel categories in each of eGRID's fuel groups. Each of the first eleven groups
 # is one fuel category
-EGRID_FUEL_GROUPS = {
-    fuel: [fuel]
-    for fuel in [
-        "coal",
-        "oil",
-        "gas",
-        "nuclear",
-        "hydro",
-        "biomass",
-        "wind",
-        "solar",
-        "geothermal",
-        "other_fossil",
-        "other",
-    ]
-}
+EGRID_FUEL_GROUPS = {fuel: [fuel] for fuel in EGRID_FUEL_CATEGORIES}
 EGRID_FUEL_GROUPS |= {
     "nonrenewable": [
         category
@@ -107,6 +106,14 @@ EGRID_FUEL_GROUPS |= {
         for group in ["coal", "oil", "gas", "other_fossil"]
         for category in EGRID_FUEL_GROUPS[group]
     ],
+}
+# On the plant sheet, generation by fuel is split among the fuels that each subplant
+# generated from in OGE's EIA-923 data, as eGRID sums each plant's EIA-923 generation
+# by fuel. Column of the net generation of each fuel group of the generation by fuel
+# columns, which include combustion generation
+GENERATION_BY_FUEL_COLUMNS = {
+    group: f"net_generation_mwh_{group}"
+    for group in dict.fromkeys(GENERATION_BY_FUEL_CODES.values())
 }
 # eGRID label of each OGE data source, used in the source columns of the unit and
 # plant sheets
@@ -371,7 +378,7 @@ PLANT_DATA_SOURCES = {
     "UNHTISRC": "fuel_consumed_mmbtu_source",
     "UNHOZSRC": "fuel_consumed_mmbtu_ozone_season_source",
 } | {
-    f"PL{code}": f"net_generation_mwh_{group}"
+    f"PL{code}": GENERATION_BY_FUEL_COLUMNS[group]
     for code, group in GENERATION_BY_FUEL_CODES.items()
 }
 # eGRID plant sector of each EIA sector ID
@@ -451,8 +458,9 @@ ADJUSTED_POLLUTANTS = ["nox", "so2", "co2", "ch4", "n2o", "co2e"]
 
 # eGRID fuel group (or "total"), column and season of each data column of the state,
 # BA, NERC region and U.S. sheets that holds the same quantity, keyed by the code
-# without the sheet's prefix. A fuel group sums its fuel categories in
-# EGRID_FUEL_GROUPS, and the ozone season sums May to September from the monthly data
+# without the sheet's prefix. A fuel group sums the subplants whose primary fuel is in
+# its fuel categories in EGRID_FUEL_GROUPS, so that regional values describe fleets,
+# and the ozone season sums May to September from the monthly data
 REGION_DATA_SOURCES = {
     "HTIAN": ("combustion", "fuel_consumed_for_electricity_mmbtu", "annual"),
     "HTIOZ": ("combustion", "fuel_consumed_for_electricity_mmbtu", "ozone"),
@@ -1067,9 +1075,11 @@ def load_plant_totals_from_subplants(path_prefix: str, year: int) -> pd.DataFram
     combustion heat input and ozone season totals, and lists the data sources of each
     plant's heat input and emissions.
 
-    Each subplant's data counts toward the fuel groups in `EGRID_FUEL_GROUPS` that
-    include its eGRID fuel category. Plants without subplants in a fuel group have zero
-    generation or heat input in that group.
+    Each subplant's net generation is split among the fuels it generated from in
+    EIA-923, and its heat input among the fuels it consumed in EIA-923 (see
+    `split_by_eia923_fuel`), so that the plant sheet shows the fuels each plant
+    actually used. Heat input measured by CEMS is all combustion. Plants without
+    generation or heat input in a fuel group have zero in that group.
 
     Args:
         path_prefix (str): prefix of the outputs and results folders of the year, e.g.
@@ -1107,16 +1117,43 @@ def load_plant_totals_from_subplants(path_prefix: str, year: int) -> pd.DataFram
         how="left",
         validate="m:1",
     )
-    generation_columns = []
-    for group in dict.fromkeys(GENERATION_BY_FUEL_CODES.values()):
-        in_group = subplants[EGRID_FUEL_CATEGORY].isin(EGRID_FUEL_GROUPS[group])
-        subplants[f"net_generation_mwh_{group}"] = subplants[
-            "net_generation_mwh"
-        ].where(in_group, 0)
-        generation_columns.append(f"net_generation_mwh_{group}")
-    combustion = subplants[EGRID_FUEL_CATEGORY].isin(EGRID_FUEL_GROUPS["combustion"])
+    # generation is split by each fuel's share of EIA-923 net generation, and
+    # combustion heat input by each fuel's share of EIA-923 fuel consumed
+    subplants = split_by_eia923_fuel(
+        subplants,
+        calculate_eia923_fuel_shares(path_prefix, year, "net_generation_mwh"),
+        "net_generation_mwh",
+        GENERATION_BY_FUEL_COLUMNS,
+    )
+    generation_columns = list(GENERATION_BY_FUEL_COLUMNS.values())
+    heat_input_shares = calculate_eia923_fuel_shares(
+        path_prefix, year, "fuel_consumed_mmbtu"
+    )
+    # the data source of each subplant-month
+    subplants = subplants.merge(
+        pd.read_csv(
+            results_folder(f"{path_prefix}plant_data/plant_metadata.csv"),
+            usecols=keys + ["data_source"],
+            parse_dates=["report_date"],
+        ),
+        on=keys,
+        how="left",
+        validate="1:1",
+    )
+    # CEMS only measures the fuel burned in combustion units, while EIA-923 also
+    # reports the heat equivalent of noncombustion fuels such as solar thermal, so all
+    # of a CEMS subplant-month's heat input is combustion
+    cems = subplants["data_source"] == "CEMS"
     for column in heat_input_columns:
-        subplants[f"combustion_{column}"] = subplants[column].where(combustion, 0)
+        subplants = split_by_eia923_fuel(
+            subplants,
+            heat_input_shares,
+            column,
+            {"combustion": f"combustion_{column}"},
+        )
+        subplants[f"combustion_{column}"] = subplants[f"combustion_{column}"].mask(
+            cems, subplants[column]
+        )
     seasonal_columns = (
         ozone_season_columns
         + [f"combustion_{column}" for column in heat_input_columns]
@@ -1149,16 +1186,6 @@ def load_plant_totals_from_subplants(path_prefix: str, year: int) -> pd.DataFram
         )
     )
     # the data source of each subplant-month, as eGRID's labels
-    subplants = subplants.merge(
-        pd.read_csv(
-            results_folder(f"{path_prefix}plant_data/plant_metadata.csv"),
-            usecols=keys + ["data_source"],
-            parse_dates=["report_date"],
-        ),
-        on=keys,
-        how="left",
-        validate="1:1",
-    )
     subplants["data_source"] = subplants["data_source"].map(DATA_SOURCE_LABELS)
     # flag plants with a pumped storage subplant
     flags = (
@@ -1218,6 +1245,120 @@ def load_subplant_fuel_categories(path_prefix: str) -> pd.DataFrame:
         esc_column="subplant_primary_fuel",
     )
     return subplants.drop(columns="subplant_primary_fuel")
+
+
+def split_by_eia923_fuel(
+    subplants: pd.DataFrame,
+    shares: pd.DataFrame,
+    column: str,
+    output_columns: dict[str, str],
+) -> pd.DataFrame:
+    """Splits a column of OGE's monthly subplant data among the fuels that each
+    subplant used in OGE's EIA-923 data, and sums the split values of each fuel group.
+
+    eGRID sums each plant's EIA-923 generation and heat input by fuel, while OGE
+    assigns all of a subplant's values to its primary fuel. Splitting OGE's values by
+    the shares of each fuel in EIA-923 keeps OGE's totals, which can come from CEMS,
+    while counting a subplant's secondary fuels toward their own fuel groups.
+    Subplant-months without shares (see `calculate_eia923_fuel_shares`) are assigned
+    to the eGRID fuel category of the subplant's primary fuel. A fuel group that a
+    subplant-month did not use is zero, and a blank value stays blank only in the
+    groups it is assigned to.
+
+    Args:
+        subplants (pd.DataFrame): OGE's monthly subplant data, with plant_id_eia,
+            subplant_id, report_date, `column` and `EGRID_FUEL_CATEGORY`.
+        shares (pd.DataFrame): share of each eGRID fuel category of each
+            subplant-month, from `calculate_eia923_fuel_shares`.
+        column (str): column of `subplants` to split, e.g. "net_generation_mwh".
+        output_columns (dict[str, str]): name of the column to add for each fuel group
+            of `EGRID_FUEL_GROUPS`, e.g. {"coal": "net_generation_mwh_coal"}.
+
+    Returns:
+        pd.DataFrame: the subplant data with the columns of `output_columns`.
+    """
+    keys = ["plant_id_eia", "subplant_id", "report_date"]
+    share_columns = [f"share_{category}" for category in EGRID_FUEL_CATEGORIES]
+    subplants = subplants.merge(shares, on=keys, how="left", validate="1:1")
+    # subplant-months without EIA-923 shares are assigned to their primary fuel
+    no_shares = subplants[share_columns].isna().all(axis=1)
+    for category in EGRID_FUEL_CATEGORIES:
+        subplants[f"share_{category}"] = subplants[f"share_{category}"].where(
+            ~no_shares, (subplants[EGRID_FUEL_CATEGORY] == category).astype(float)
+        )
+    for group, output_column in output_columns.items():
+        share = subplants[
+            [f"share_{category}" for category in EGRID_FUEL_GROUPS[group]]
+        ].sum(axis=1)
+        # groups that the subplant-month did not use are zero, even where its value
+        # is blank
+        subplants[output_column] = (subplants[column] * share).where(share > 0, 0)
+    return subplants.drop(columns=share_columns)
+
+
+def calculate_eia923_fuel_shares(
+    path_prefix: str, year: int, column: str
+) -> pd.DataFrame:
+    """Calculates the share of each subplant-month's EIA-923 net generation or fuel
+    consumed from each eGRID fuel category, from OGE's EIA-923 data by subplant and
+    energy source.
+
+    Shares are only calculated for subplant-months with a positive total and no fuel
+    with a negative value, since shares of a zero or negative total, or of fuels with
+    opposite signs, would not split the subplant's values sensibly. Subplant-months
+    with an energy source that has no eGRID fuel category are also left out.
+
+    Args:
+        path_prefix (str): prefix of the outputs folder of the year, e.g. "2024/".
+        year (int): data year.
+        column (str): "net_generation_mwh" or "fuel_consumed_mmbtu".
+
+    Returns:
+        pd.DataFrame: plant_id_eia, subplant_id, report_date and the share of each
+            eGRID fuel category (e.g. "share_coal"), which add up to 1 for each
+            subplant-month.
+    """
+    keys = ["plant_id_eia", "subplant_id", "report_date"]
+    eia923 = pd.read_csv(
+        outputs_folder(f"{path_prefix}subplant_eia923_{year}.csv.zip"),
+        usecols=keys + ["energy_source_code", column],
+        parse_dates=["report_date"],
+    )
+    eia923 = assign_fuel_category_to_esc(
+        eia923, fuel_category_names=[EGRID_FUEL_CATEGORY]
+    )
+    # leave out subplant-months with an energy source that has no eGRID category
+    unmapped = eia923[eia923[EGRID_FUEL_CATEGORY].isna()]
+    if not unmapped.empty:
+        logger.warning(
+            "The following energy sources have no eGRID fuel category, so their "
+            f"subplants' {column} is assigned to the subplants' primary fuel: "
+            f"{sorted(unmapped['energy_source_code'].unique())}"
+        )
+        eia923 = eia923.merge(
+            unmapped[keys].drop_duplicates(),
+            on=keys,
+            how="left",
+            indicator=True,
+            validate="m:1",
+        )
+        eia923 = eia923[eia923["_merge"] == "left_only"].drop(columns="_merge")
+    # value of each subplant-month by eGRID fuel category
+    by_fuel = (
+        eia923.groupby(keys + [EGRID_FUEL_CATEGORY], dropna=False)[column]
+        .sum(min_count=1)
+        .reset_index()
+    )
+    by_fuel = by_fuel.pivot(
+        index=keys, columns=EGRID_FUEL_CATEGORY, values=column
+    ).reindex(columns=EGRID_FUEL_CATEGORIES)
+    # only positive totals without negative fuels are split; fuels with blank values
+    # have no share
+    total = by_fuel.sum(axis=1, min_count=1)
+    splittable = (total > 0) & ~(by_fuel < 0).any(axis=1)
+    shares = by_fuel[splittable].fillna(0).div(total[splittable], axis=0)
+    shares.columns = [f"share_{category}" for category in shares.columns]
+    return shares.reset_index()
 
 
 def load_subplant_operating_dates(path_prefix: str, year: int) -> pd.DataFrame:
@@ -1433,14 +1574,16 @@ def build_region_table(year: int, path_prefix: str, sheet: str) -> pd.DataFrame:
     OGE's monthly subplant results to each plant's region in OGE's plant static
     attributes, including the emission rates by fuel type.
 
-    Subplants are summed by eGRID's fuel category of their primary fuel. The BA and
-    U.S. totals equal OGE's power sector results, which sum the same subplants by
-    OGE's fuel categories, but they are split into eGRID's fuel categories. Each
-    region's data have one row for each fuel category and a total row, so that every
-    regional sheet is calculated the same way. Generation and heat input from fuel
-    groups that a region does not have are zero. Plants without a region (or, for the
-    U.S. sheet, without a BA) are left out, and if no plant has a region, the table has
-    no rows.
+    Subplants are summed by eGRID's fuel category of their primary fuel, so that the
+    fuel columns describe fleets of subplants, as in OGE's power sector results, and
+    the generation by fuel, heat input and emission rates by fuel type all group the
+    same subplants. Unlike the plant sheet, a subplant's secondary fuels are not split
+    out. The BA and U.S. totals equal OGE's power sector results, which sum the same
+    subplants by OGE's fuel categories. Each region's data have one row for each fuel
+    category and a total row, so that every regional sheet is calculated the same way.
+    Generation and heat input from fuel groups that a region does not have are zero.
+    Plants without a region (or, for the U.S. sheet, without a BA) are left out, and if
+    no plant has a region, the table has no rows.
 
     Args:
         year (int): data year.
