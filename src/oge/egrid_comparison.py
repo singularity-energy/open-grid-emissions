@@ -13,7 +13,7 @@ import pandas as pd
 
 import oge.load_data as load_data
 from oge.filepaths import downloads_folder
-from oge.grid_gross_loss import keep_states_and_dc
+from oge.grid_gross_loss import NATIONAL_REGION, keep_states_and_dc
 from oge.logging_util import get_logger
 
 logger = get_logger(__name__)
@@ -31,7 +31,7 @@ EGRID_NATIONAL_REGION = "U.S."
 
 
 def compare_grid_gross_loss_to_egrid(
-    year: int, national_grid_gross_loss: pd.DataFrame
+    year: int, grid_gross_loss: pd.DataFrame
 ) -> pd.DataFrame | None:
     """This is the coordinating function for comparing OGE's data with eGRID's national
     grid gross loss.
@@ -46,7 +46,7 @@ def compare_grid_gross_loss_to_egrid(
 
     Args:
         year (int): the data year.
-        national_grid_gross_loss (pd.DataFrame): the national values of
+        grid_gross_loss (pd.DataFrame): output of
             `grid_gross_loss.calculate_grid_gross_loss`.
 
     Returns:
@@ -65,6 +65,9 @@ def compare_grid_gross_loss_to_egrid(
 
     egrid_loss = load_data.load_egrid_grid_gross_loss(year)
     egrid_loss = egrid_loss[egrid_loss["region"] == EGRID_NATIONAL_REGION]
+    national_grid_gross_loss = grid_gross_loss[
+        grid_gross_loss["region"] == NATIONAL_REGION
+    ]
 
     source_and_disposition = load_data.load_raw_eia923_source_and_disposition(year)
     direct_use = calculate_eia_direct_use(source_and_disposition)
@@ -115,8 +118,8 @@ def calculate_egrid_grid_gross_loss(
     plus international imports, since net interstate exports add up to zero.
 
     Args:
-        national_grid_gross_loss (pd.DataFrame): the national values of
-            `grid_gross_loss.calculate_grid_gross_loss`, with one row.
+        national_grid_gross_loss (pd.DataFrame): the national row of
+            `grid_gross_loss.calculate_grid_gross_loss`.
         direct_use (float): output of `calculate_eia_direct_use`.
 
     Returns:

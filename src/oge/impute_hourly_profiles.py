@@ -2390,7 +2390,7 @@ def shape_monthly_eia_data_as_hourly(
         hourly_profiles (pd.DataFrame): The profiles used to shape the other df
         year (int): the data year, only used in the validation function
         fuel_category_col_for_shaping (str): the name of the fuel column for shaping
-            the data. When shaping the data in step 17 we assign a
+            the data. When shaping the data in step 18 we assign a
             fuel_category_for_shaping column
 
     Returns:
