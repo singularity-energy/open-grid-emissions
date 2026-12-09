@@ -38,6 +38,7 @@ from oge.egrid_schema import (
 )
 from oge.egrid_workbook import write_egrid_workbook
 from oge.filepaths import outputs_folder, results_folder
+from oge.grid_gross_loss import EARLIEST_GRID_GROSS_LOSS_YEAR, NATIONAL_REGION
 from oge.helpers import assign_fuel_category_to_esc
 from oge.load_data import (
     load_ba_reference,
@@ -461,6 +462,24 @@ REGION_DATA_SOURCES = {
     for code, group in GENERATION_BY_FUEL_CODES.items()
 }
 
+# name of each grid gross loss region on the grid gross loss sheet, in the sheet's
+# order: the interconnections of the contiguous U.S., Alaska's and Hawaii's grids, and
+# the U.S.
+GRID_GROSS_LOSS_REGION_NAMES = {
+    "eastern": "Eastern",
+    "western": "Western",
+    "ercot": "ERCOT",
+    "railbelt": "Railbelt",
+    "southeast_alaska": "Southeast Alaska",
+    "juneau": "Juneau",
+    "alaska_isolated": "Alaska isolated grids",
+    "oahu": "Oahu",
+    "maui": "Maui",
+    "hawaii_island": "Hawaii Island",
+    "kauai": "Kauai",
+    NATIONAL_REGION: "U.S.",
+}
+
 
 ########################################################################################
 # Entry points
@@ -526,6 +545,7 @@ def build_egrid_tables(year: int, path_prefix: str) -> dict[str, pd.DataFrame]:
         "NRL": build_plant_region_table(year, path_prefix, "NRL"),
         "BA": build_region_table(year, path_prefix, "BA", ba_codes),
         "US": build_region_table(year, path_prefix, "US", ["US"]),
+        "GGL": build_grid_gross_loss_table(year, path_prefix),
     }
     tables = add_regional_capacity(tables)
     tables = add_regional_nonbaseload_values(tables, year)
@@ -1581,6 +1601,83 @@ def calculate_region_values(
             region_data["annual"], region_data["ozone"]
         ).items()
     }
+
+
+########################################################################################
+# Grid gross loss sheet
+########################################################################################
+
+
+def build_grid_gross_loss_table(year: int, path_prefix: str) -> pd.DataFrame:
+    """Builds the grid gross loss sheet of the eGRID data file from OGE's grid gross
+    loss results.
+
+    The sheet has a row for each interconnection and one for the U.S., with OGE's grid
+    gross loss. OGE's values fill eGRID's other columns so that eGRID's formula,
+    ESTLOSS / (TOTDISP - DIRCTUSE), gives OGE's grid gross loss, and GGRSLOSS is
+    calculated with that formula and rounded to a percentage with two decimals:
+    - ESTLOSS is OGE's losses: the losses reported on EIA-861 plus the estimated losses
+      of short-form utilities.
+    - TOTDISP is the electricity supplied to the region: net generation plus imports
+      from other countries and from other interconnections.
+    - DIRCTUSE is the electricity generated in the region that never enters the grid:
+      plants' self-supplied direct use and the sales of customer-sited plants.
+
+    Grid gross loss is only calculated from `EARLIEST_GRID_GROSS_LOSS_YEAR`, so the
+    sheet has no rows for earlier years.
+
+    Args:
+        year (int): data year.
+        path_prefix (str): prefix of the results folder of the year, e.g. "2024/".
+
+    Raises:
+        ValueError: if a region of the results has no name in
+            `GRID_GROSS_LOSS_REGION_NAMES`.
+
+    Returns:
+        pd.DataFrame: one row per region, in the order of
+            `GRID_GROSS_LOSS_REGION_NAMES`, with the columns `YEAR`, `REGION`,
+            `ESTLOSS`, `TOTDISP`, `DIRCTUSE` and `GGRSLOSS`.
+    """
+    if year < EARLIEST_GRID_GROSS_LOSS_YEAR:
+        return pd.DataFrame()
+    grid_gross_loss = pd.read_csv(
+        results_folder(f"{path_prefix}grid_gross_loss/grid_gross_loss.csv")
+    )
+    # records that couldn't be placed in an interconnection are only part of the U.S.
+    # row, so they don't get a row of their own
+    grid_gross_loss = grid_gross_loss[grid_gross_loss["region"].notna()]
+    unnamed = set(grid_gross_loss["region"]) - set(GRID_GROSS_LOSS_REGION_NAMES)
+    if unnamed:
+        raise ValueError(
+            f"Grid gross loss regions {sorted(unnamed)} have no name on the eGRID grid "
+            "gross loss sheet. Add them to GRID_GROSS_LOSS_REGION_NAMES."
+        )
+
+    table = pd.DataFrame(
+        {
+            "YEAR": year,
+            "REGION": grid_gross_loss["region"].map(GRID_GROSS_LOSS_REGION_NAMES),
+            "ESTLOSS": grid_gross_loss["losses_mwh"],
+            "TOTDISP": grid_gross_loss["net_generation_mwh"]
+            + grid_gross_loss["international_imports_mwh"]
+            + grid_gross_loss["interregional_imports_mwh"],
+            "DIRCTUSE": grid_gross_loss["self_supplied_direct_use_mwh"]
+            + grid_gross_loss["customer_sited_sales_mwh"],
+        }
+    )
+    # this is OGE's grid gross loss. It's calculated from the sheet's columns, since the
+    # results round it, and then rounded to a percentage with two decimals (e.g. 4.38%)
+    table["GGRSLOSS"] = table["ESTLOSS"] / (table["TOTDISP"] - table["DIRCTUSE"])
+    table["GGRSLOSS"] = table["GGRSLOSS"].round(4)
+    # the interconnections of the contiguous U.S. first, then Alaska and Hawaii, then
+    # the U.S.
+    region_order = list(GRID_GROSS_LOSS_REGION_NAMES.values())
+    table = table.sort_values(
+        "REGION", key=lambda names: names.map(region_order.index)
+    ).reset_index(drop=True)
+
+    return table
 
 
 ########################################################################################

@@ -132,6 +132,7 @@ NUMBER_FORMATS = {
     "NBFACTOR": "#,##0.0000",
     "ELCALLOC": "#,##0.0000",
     "CFACT": "#,##0.000;\\ \\(#,##0.000\\)",
+    "GGRSLOSS": "0.00%",
 }
 # the unit sheet reports emissions with one decimal, and the unit sheet's heat input,
 # the plant sheet's unadjusted values and the grid gross loss sheet are whole numbers
@@ -298,7 +299,7 @@ def get_number_formats(sheet: str, year: int, metric: bool = False) -> dict[str,
         unit = units[-1] if units else None
         if code in NUMBER_FORMATS and sheet not in REGION_SHEETS:
             number_format = NUMBER_FORMATS[code]
-        elif unit == "resource mix" or code == "GGRSLOSS":
+        elif unit == "resource mix":
             number_format = PERCENT_FORMAT
         elif unit not in [*METRIC_UNITS, *GJ_UNITS, "MW", "Btu/kWh"] or unit == "feet":
             number_format = "General"
