@@ -192,11 +192,12 @@ def combine(sales, short_form, operational_data, customer_sited=NO_CUSTOMER_SITE
 
 def test_withheld_utility_records_are_summed(sales, short_form, operational_data):
     """Withheld utilities (88888) can have one operational data record for each NERC
-    region, and these should be summed wherever one record per utility is needed.
+    interconnection, and these should be summed wherever one record per utility is
+    needed.
 
     The records stay separate in the operational data (so they can be mapped to
-    regions later), but the loss rate and the combined sales and losses table should
-    each have one record for utility 88888.
+    interconnections later), but the loss rate and the combined sales and losses table
+    should each have one record for utility 88888.
     """
     withheld = pd.DataFrame(
         {
@@ -416,9 +417,9 @@ def grid_supply(
     international_exports_mwh=100.0,
     interregional_imports_mwh=0.0,
     interregional_exports_mwh=0.0,
-    region=grid_gross_loss.NATIONAL_REGION,
+    interconnection="eastern",
 ):
-    """Builds the grid supply table that `calculate_region_totals` expects.
+    """Builds the grid supply table that `calculate_interconnection_totals` expects.
 
     Args:
         net_generation_mwh (float, optional): net generation in the year.
@@ -426,11 +427,11 @@ def grid_supply(
         self_supplied_direct_use_mwh (float, optional): the part of direct use that
             plants generated themselves.
         international_exports_mwh (float, optional): exports in the year.
-        interregional_imports_mwh (float, optional): imports from other regions in the
-            year, which are zero nationally.
-        interregional_exports_mwh (float, optional): exports to other regions in the
-            year, which are zero nationally.
-        region (str, optional): the region, which is the whole country by default.
+        interregional_imports_mwh (float, optional): imports from other
+            interconnections in the year, which are zero nationally.
+        interregional_exports_mwh (float, optional): exports to other
+            interconnections in the year, which are zero nationally.
+        interconnection (str, optional): the interconnection.
 
     Returns:
         pd.DataFrame: one row for 2023, with the components of the supply to the grid.
@@ -439,7 +440,7 @@ def grid_supply(
         pd.DataFrame(
             {
                 "report_date": [REPORT_DATE],
-                "region": [region],
+                "interconnection": [interconnection],
                 "net_generation_mwh": [net_generation_mwh],
                 "international_imports_mwh": [international_imports_mwh],
                 "interregional_imports_mwh": [interregional_imports_mwh],
@@ -532,12 +533,12 @@ def test_calculate_grid_supply(
       charging isn't subtracted twice.
     - Records without a state, or in Puerto Rico, are left out.
     """
-    national = grid_gross_loss.NATIONAL_REGION
+    eastern = "eastern"
     trade = apply_dtypes(
         pd.DataFrame(
             {
                 "report_date": [REPORT_DATE],
-                "region": [national],
+                "interconnection": [eastern],
                 "international_exports_mwh": [30.0],
                 "international_imports_mwh": [70.0],
                 "interregional_imports_mwh": [0.0],
@@ -546,14 +547,14 @@ def test_calculate_grid_supply(
         )
     )
     result = grid_gross_loss.calculate_grid_supply(
-        generation_fuel.assign(region=national),
-        state_fuel_increments.assign(region=national),
-        source_and_disposition.assign(region=national),
+        generation_fuel.assign(interconnection=eastern),
+        state_fuel_increments.assign(interconnection=eastern),
+        source_and_disposition.assign(interconnection=eastern),
         trade,
     ).iloc[0]
 
     assert result["report_date"] == REPORT_DATE
-    assert result["region"] == national
+    assert result["interconnection"] == eastern
     assert result["net_generation_mwh"] == pytest.approx(1040.0)
     assert result["self_supplied_direct_use_mwh"] == pytest.approx(350.0)
     assert result["international_imports_mwh"] == pytest.approx(70.0)
@@ -565,16 +566,20 @@ def test_calculate_grid_supply(
 def calculate_grid_gross_loss_from_totals(
     utility_losses: pd.DataFrame, supply: pd.DataFrame
 ) -> pd.Series:
-    """Calculates grid gross loss for the only region in the utility and supply tables.
+    """Calculates grid gross loss for the only interconnection in the utility and
+    supply tables.
 
     Args:
-        utility_losses (pd.DataFrame): the utility table, with a `region` column.
+        utility_losses (pd.DataFrame): the utility table, with an `interconnection`
+            column.
         supply (pd.DataFrame): output of `grid_supply`.
 
     Returns:
-        pd.Series: the region's row of `calculate_grid_gross_loss_from_totals`.
+        pd.Series: the interconnection's row of
+            `calculate_grid_gross_loss_from_totals`, with its name in `region`.
     """
-    totals = grid_gross_loss.calculate_region_totals(utility_losses, supply)
+    totals = grid_gross_loss.calculate_interconnection_totals(utility_losses, supply)
+    totals = totals.rename(columns={"interconnection": "region"})
     return grid_gross_loss.calculate_grid_gross_loss_from_totals(totals).iloc[0]
 
 
@@ -602,7 +607,7 @@ def test_calculate_grid_gross_loss_from_totals(
       and unaccounted electricity.
     """
     utility_losses = combine(sales, short_form, operational_data, customer_sited)
-    utility_losses["region"] = grid_gross_loss.NATIONAL_REGION
+    utility_losses["interconnection"] = "eastern"
     result = calculate_grid_gross_loss_from_totals(utility_losses, grid_supply())
 
     assert result["total_energy_losses_mwh"] == 50.0
@@ -644,7 +649,7 @@ def test_calculate_grid_gross_loss_from_totals_without_short_form_utilities(
     operational_data["furnished_without_charge_mwh"] = np.nan
     operational_data["consumed_by_respondent_without_charge_mwh"] = np.nan
     utility_losses = combine(sales, short_form.iloc[0:0], operational_data)
-    utility_losses["region"] = grid_gross_loss.NATIONAL_REGION
+    utility_losses["interconnection"] = "eastern"
     result = calculate_grid_gross_loss_from_totals(utility_losses, grid_supply())
 
     for column in [
@@ -669,8 +674,10 @@ def test_calculate_grid_gross_loss_rejects_early_years():
         grid_gross_loss.calculate_grid_gross_loss(2015, pd.DataFrame(), pd.DataFrame())
 
 
-def test_calculate_grid_supply_by_region(generation_fuel, source_and_disposition):
-    """The components of the supply should be calculated for each region.
+def test_calculate_grid_supply_by_interconnection(
+    generation_fuel, source_and_disposition
+):
+    """The components of the supply should be calculated for each interconnection.
 
     Plant 1 (1,000 MWh) and plant 10 (an industrial plant with 250 MWh of
     self-supplied direct use) are in the Eastern interconnection, and
@@ -678,19 +685,19 @@ def test_calculate_grid_supply_by_region(generation_fuel, source_and_disposition
     report direct use and no international trade. Those blanks should be zeros, so
     that the Western supply isn't blank.
     """
-    generation_fuel["region"] = np.where(
+    generation_fuel["interconnection"] = np.where(
         generation_fuel["plant_id_eia"] == 1, "eastern", "western"
     )
     source_and_disposition = source_and_disposition[
         source_and_disposition["plant_id_eia"] == 10
     ].copy()
-    source_and_disposition["region"] = "eastern"
+    source_and_disposition["interconnection"] = "eastern"
     state_fuel_increments = apply_dtypes(
         pd.DataFrame(
             {
                 "report_date": [REPORT_DATE],
                 "state": ["MN"],
-                "region": ["eastern"],
+                "interconnection": ["eastern"],
                 "net_generation_mwh": [50.0],
             }
         )
@@ -699,7 +706,7 @@ def test_calculate_grid_supply_by_region(generation_fuel, source_and_disposition
         pd.DataFrame(
             {
                 "report_date": [REPORT_DATE] * 2,
-                "region": ["eastern", "western"],
+                "interconnection": ["eastern", "western"],
                 "international_imports_mwh": [70.0, np.nan],
                 "interregional_imports_mwh": [20.0, np.nan],
                 "international_exports_mwh": [np.nan, np.nan],
@@ -709,7 +716,7 @@ def test_calculate_grid_supply_by_region(generation_fuel, source_and_disposition
     )
     result = grid_gross_loss.calculate_grid_supply(
         generation_fuel, state_fuel_increments, source_and_disposition, trade
-    ).set_index("region")
+    ).set_index("interconnection")
 
     eastern = result.loc["eastern"]
     assert eastern["net_generation_mwh"] == pytest.approx(1050.0)
@@ -728,88 +735,98 @@ def test_calculate_grid_supply_by_region(generation_fuel, source_and_disposition
     assert western["net_generation_mwh"] == pytest.approx(-10.0)
 
 
-def test_calculate_grid_gross_loss_from_totals_by_region(
+def test_calculate_grid_gross_loss_from_totals_by_interconnection(
     sales, short_form, operational_data
 ):
-    """For a region, imports from other regions should be part of its supply, and
-    exports to other regions should be part of the disposition, so they're subtracted
-    from unaccounted electricity.
+    """For an interconnection, imports from other interconnections should be part of its
+    supply, and exports to other interconnections should be part of the disposition, so
+    they're subtracted from unaccounted electricity.
 
     All of the utilities are in the Eastern interconnection, which imports 50 MWh from
     other interconnections and exports 40 MWh to them.
     """
     utility_losses = combine(sales, short_form, operational_data)
-    utility_losses["region"] = "eastern"
+    utility_losses["interconnection"] = "eastern"
     supply = grid_supply(
-        interregional_imports_mwh=50.0, interregional_exports_mwh=40.0, region="eastern"
+        interregional_imports_mwh=50.0,
+        interregional_exports_mwh=40.0,
+        interconnection="eastern",
     )
     result = calculate_grid_gross_loss_from_totals(utility_losses, supply)
 
     assert result["region"] == "eastern"
     supply = 9000.0 + 200.0 + 50.0 - 60.0
     assert result["grid_supply_mwh"] == pytest.approx(supply)
-    # unaccounted electricity subtracts exports to other regions too
+    # unaccounted electricity subtracts exports to other interconnections too
     assert result["unaccounted_mwh"] == pytest.approx(
         supply - result["delivered_energy_mwh"] - 100.0 - 40.0 - result["losses_mwh"]
     )
-    # the denominator is still the supply (with imports from other regions)
+    # the denominator is still the supply (with imports from other interconnections)
     assert result["grid_gross_loss"] == pytest.approx(result["losses_mwh"] / supply)
 
 
-def test_aggregate_regions_to_national(sales, short_form, operational_data):
-    """The national values should be the sum of the regions' values, with the flows
-    between regions left out, and national grid gross loss should be calculated from
-    those sums rather than from the regions' grid gross loss.
+def test_aggregate_interconnections_to_national(sales, short_form, operational_data):
+    """The national values should be the sum of the interconnections' values, with the
+    flows between interconnections left out, and national grid gross loss should be
+    calculated from those sums rather than from the interconnections' grid gross loss.
 
     The same utilities are in the Eastern and Western interconnections. The Western
     interconnection has less net generation (5,000 MWh) and exports 40 MWh to the
-    Eastern interconnection. A third copy of the Eastern values has no region, like
-    records that couldn't be placed, and should still be counted nationally.
+    Eastern interconnection. A third copy of the Eastern values has no interconnection,
+    like records that couldn't be placed, and should still be counted nationally.
     - Every value is summed, so national sales are three times the Eastern sales.
-    - The flow between regions is within the U.S., so it's zero nationally, and the
-      national supply is the regions' supply minus the 40 MWh that one region imports
-      from the other.
-    - Unaccounted electricity balances the supply and disposition, so the national
-      value is the sum of the regions' values: the flow is one region's import and the
-      other region's export, which cancel out.
+    - The flow between interconnections is within the U.S., so it's zero nationally, and
+      the national supply is the interconnections' supply minus the 40 MWh that one
+      interconnection imports from the other.
+    - Unaccounted electricity balances the supply and disposition, so the national value
+      is the sum of the interconnections' values: the flow is one interconnection's
+      import and the other interconnection's export, which cancel out.
     """
     utility_losses = combine(sales, short_form, operational_data)
-    eastern = grid_gross_loss.calculate_region_totals(
-        utility_losses.assign(region="eastern"),
-        grid_supply(region="eastern", interregional_imports_mwh=40.0),
+    eastern = grid_gross_loss.calculate_interconnection_totals(
+        utility_losses.assign(interconnection="eastern"),
+        grid_supply(interconnection="eastern", interregional_imports_mwh=40.0),
     )
-    western = grid_gross_loss.calculate_region_totals(
-        utility_losses.assign(region="western"),
+    western = grid_gross_loss.calculate_interconnection_totals(
+        utility_losses.assign(interconnection="western"),
         grid_supply(
-            region="western",
+            interconnection="western",
             net_generation_mwh=5000.0,
             interregional_exports_mwh=40.0,
         ),
     )
-    unplaced = apply_dtypes(eastern.assign(region=pd.NA, interregional_imports_mwh=0.0))
-    region_totals = pd.concat([eastern, western, unplaced], ignore_index=True)
-    regions = grid_gross_loss.calculate_grid_gross_loss_from_totals(region_totals)
+    unplaced = apply_dtypes(
+        eastern.assign(interconnection=pd.NA, interregional_imports_mwh=0.0)
+    )
+    interconnection_totals = pd.concat([eastern, western, unplaced], ignore_index=True)
+    interconnections = grid_gross_loss.calculate_grid_gross_loss_from_totals(
+        interconnection_totals.rename(columns={"interconnection": "region"})
+    )
 
-    national_totals = grid_gross_loss.aggregate_regions_to_national(region_totals)
+    national_totals = grid_gross_loss.aggregate_interconnections_to_national(
+        interconnection_totals
+    )
     national = grid_gross_loss.calculate_grid_gross_loss_from_totals(national_totals)
 
     assert len(national) == 1
     result = national.iloc[0]
     assert result["region"] == grid_gross_loss.NATIONAL_REGION
-    # every value is summed, including the records without a region
+    # every value is summed, including the records without an interconnection
     assert result["sales_mwh"] == pytest.approx(3 * eastern["sales_mwh"].iloc[0])
     assert result["net_generation_mwh"] == pytest.approx(9000.0 + 5000.0 + 9000.0)
-    # the flow between regions is left out nationally
+    # the flow between interconnections is left out nationally
     assert result["interregional_imports_mwh"] == 0.0
     assert result["interregional_exports_mwh"] == 0.0
-    national_supply = regions["grid_supply_mwh"].sum() - 40.0
+    national_supply = interconnections["grid_supply_mwh"].sum() - 40.0
     assert result["grid_supply_mwh"] == pytest.approx(national_supply)
     # unaccounted electricity adds up, since the flow cancels out
-    assert result["unaccounted_mwh"] == pytest.approx(regions["unaccounted_mwh"].sum())
+    assert result["unaccounted_mwh"] == pytest.approx(
+        interconnections["unaccounted_mwh"].sum()
+    )
     # grid gross loss is calculated from the national totals
     assert result["grid_gross_loss"] == pytest.approx(
-        regions["losses_mwh"].sum()
-        / (national_supply - regions["customer_sited_sales_mwh"].sum())
+        interconnections["losses_mwh"].sum()
+        / (national_supply - interconnections["customer_sited_sales_mwh"].sum())
     )
 
 
@@ -870,7 +887,7 @@ def test_assign_interconnection_by_ba(utility_interconnection):
 
     result = grid_gross_loss.assign_interconnection(
         reconciled_sales, utility_interconnection, "balancing_authority_code_eia"
-    ).set_index("utility_id_eia")["region"]
+    ).set_index("utility_id_eia")["interconnection"]
 
     assert result[1] == "eastern"
     assert result[2] == "western"
@@ -906,7 +923,7 @@ def test_assign_interconnection_by_nerc_region(utility_interconnection):
 
     result = grid_gross_loss.assign_interconnection(
         operational_data, utility_interconnection, "nerc_region"
-    ).set_index("utility_id_eia")["region"]
+    ).set_index("utility_id_eia")["interconnection"]
 
     assert result[4] == "eastern"
     assert result[6] == "western"
@@ -924,10 +941,10 @@ def test_assign_interconnection_rejects_other_locations(utility_interconnection)
         )
 
 
-def test_calculate_region_shares():
-    """Each key's shares should be its values in each region divided by its total,
-    with negative values counted as zero, and a key whose values are all blank should
-    have no shares.
+def test_calculate_interconnection_shares():
+    """Each key's shares should be its values in each interconnection divided by its
+    total, with negative values counted as zero, and a key whose values are all blank
+    should have no shares.
 
     Key A has 300 MWh in the Eastern interconnection, 100 MWh in the Western
     interconnection and −50 MWh in ERCOT. Key B's only value is blank.
@@ -935,12 +952,12 @@ def test_calculate_region_shares():
     df = pd.DataFrame(
         {
             "key": ["A", "A", "A", "A", "B"],
-            "region": ["eastern", "eastern", "western", "ercot", "eastern"],
+            "interconnection": ["eastern", "eastern", "western", "ercot", "eastern"],
             "value": [200.0, 100.0, 100.0, -50.0, np.nan],
         }
     )
-    shares = grid_gross_loss.calculate_region_shares(df, ["key"], "value")
-    shares = shares.set_index(["key", "region"])["region_share"]
+    shares = grid_gross_loss.calculate_interconnection_shares(df, ["key"], "value")
+    shares = shares.set_index(["key", "interconnection"])["interconnection_share"]
 
     assert shares[("A", "eastern")] == pytest.approx(0.75)
     assert shares[("A", "western")] == pytest.approx(0.25)
@@ -950,10 +967,10 @@ def test_calculate_region_shares():
     assert "B" not in shares.index.get_level_values("key")
 
 
-def test_split_by_region_shares(caplog):
-    """Records without a region should be split by the shares for their key, records
-    whose key has no shares should keep a blank region (and be logged), and records
-    that already have a region should be unchanged.
+def test_split_by_interconnection_shares(caplog):
+    """Records without an interconnection should be split by the shares for their key,
+    records whose key has no shares should keep a blank interconnection (and be logged),
+    and records that already have an interconnection should be unchanged.
 
     SD is split 75/25 between the Eastern and Western interconnections, and ND has no
     shares.
@@ -962,34 +979,34 @@ def test_split_by_region_shares(caplog):
         {
             "state": ["SD", "SD", "ND", "MN"],
             "fuel": ["NG", "WND", "NG", "NG"],
-            "region": [pd.NA, pd.NA, pd.NA, "eastern"],
+            "interconnection": [pd.NA, pd.NA, pd.NA, "eastern"],
             "mwh": [40.0, 20.0, 10.0, 5.0],
         }
     )
     state_shares = pd.DataFrame(
         {
             "state": ["SD", "SD"],
-            "region": ["eastern", "western"],
-            "region_share": [0.75, 0.25],
+            "interconnection": ["eastern", "western"],
+            "interconnection_share": [0.75, 0.25],
         }
     )
     with caplog.at_level(logging.WARNING):
-        result = grid_gross_loss.split_by_region_shares(
+        result = grid_gross_loss.split_by_interconnection_shares(
             df, state_shares, ["state"], ["mwh"]
         )
-    result = result.set_index(["state", "fuel", "region"], drop=False)["mwh"]
+    result = result.set_index(["state", "fuel", "interconnection"], drop=False)["mwh"]
 
     assert result[("SD", "NG", "eastern")] == pytest.approx(30.0)
     assert result[("SD", "NG", "western")] == pytest.approx(10.0)
     assert result[("SD", "WND", "eastern")] == pytest.approx(15.0)
     assert result[("SD", "WND", "western")] == pytest.approx(5.0)
-    # records that already have a region are unchanged
+    # records that already have an interconnection are unchanged
     assert result[("MN", "NG", "eastern")] == 5.0
-    # ND has no shares, so it keeps its value without a region
+    # ND has no shares, so it keeps its value without an interconnection
     north_dakota = result.xs("ND", level="state")
     assert len(north_dakota) == 1
     assert north_dakota.iloc[0] == 10.0
-    assert "couldn't be placed in a region" in caplog.text
+    assert "couldn't be placed in an interconnection" in caplog.text
 
 
 def test_allocate_utility_losses_to_interconnections(utility_interconnection):
@@ -1079,7 +1096,7 @@ def test_allocate_utility_losses_to_interconnections(utility_interconnection):
     result = grid_gross_loss.allocate_utility_losses_to_interconnections(
         utility_losses, reconciled_sales, operational_data, utility_interconnection
     )
-    values = result.set_index(["utility_id_eia", "region"])
+    values = result.set_index(["utility_id_eia", "interconnection"])
 
     # utility 1's operational data is split by its sales
     assert values.loc[(1, "eastern"), "sales_mwh"] == 300.0
@@ -1115,15 +1132,16 @@ def test_allocate_utility_losses_to_interconnections(utility_interconnection):
 
 
 def test_assign_interconnections_assigns_plants(monkeypatch):
-    """Plants should get their region from the plant attributes table, with the grid
-    gross loss regions for plants that have no interconnection, and plants that aren't
-    in the plant attributes table should be left out, like the rest of OGE's data.
+    """Plants should get their interconnection from the plant attributes table, with the
+    grid gross loss groupings for plants that have no interconnection, and plants that
+    aren't in the plant attributes table should be left out, like the rest of OGE's
+    data.
 
     - Plant 1 (TX) is in ERCOT and plant 2 (AK) on the Railbelt.
     - Plant 3 (AK) has no interconnection, so it's on one of Alaska's small isolated
       grids.
     - Plant 4 (HI) has no interconnection, so it's on Molokai or Lanai, in Maui's
-      region, since Maui Electric reports their sales and losses with Maui's.
+      interconnection, since Maui Electric reports their sales and losses with Maui's.
     - Plant 5 (TX) isn't in the plant attributes table (for example, a plant that
       isn't connected to the U.S. grid), so its generation and direct use are left
       out.
@@ -1134,7 +1152,7 @@ def test_assign_interconnections_assigns_plants(monkeypatch):
     for function in [
         "allocate_utility_losses_to_interconnections",
         "aggregate_eia930_interchange",
-        "calculate_region_trade",
+        "calculate_interconnection_trade",
     ]:
         monkeypatch.setattr(grid_gross_loss, function, lambda *args: args[0])
     monkeypatch.setattr(
@@ -1201,8 +1219,8 @@ def test_assign_interconnections_assigns_plants(monkeypatch):
         )
     )
 
-    regions = generation_fuel.set_index("plant_id_eia")["region"]
-    assert regions.to_dict() == {
+    interconnections = generation_fuel.set_index("plant_id_eia")["interconnection"]
+    assert interconnections.to_dict() == {
         1: "ercot",
         2: "railbelt",
         3: "alaska_isolated",
@@ -1210,15 +1228,15 @@ def test_assign_interconnections_assigns_plants(monkeypatch):
     }
     # the plant that isn't in the plant attributes table is left out
     assert list(source_and_disposition["plant_id_eia"]) == [1]
-    assert source_and_disposition["region"].iloc[0] == "ercot"
-    # Texas's estimate goes to its only remaining natural gas plant's region
-    assert list(state_fuel_increments["region"]) == ["ercot"]
+    assert source_and_disposition["interconnection"].iloc[0] == "ercot"
+    # Texas's estimate goes to its only remaining natural gas plant's interconnection
+    assert list(state_fuel_increments["interconnection"]) == ["ercot"]
 
 
 def test_allocate_state_fuel_increments(caplog):
     """EIA's state-level estimates should be split by the annual net generation of the
-    state's plants in each region that use the same fuel, or, for a fuel no plant in
-    the state uses, by all of the state's plants.
+    state's plants in each interconnection that use the same fuel, or, for a fuel no
+    plant in the state uses, by all of the state's plants.
 
     Splitting by fuel keeps an estimate with the plants it most likely belongs to: in
     2020, almost all of Alaska's estimate was hydro, which is mostly outside the
@@ -1228,7 +1246,7 @@ def test_allocate_state_fuel_increments(caplog):
       a Western solar plant generates 200 MWh, so the state's plants are split 50/50.
     - No plant in South Dakota uses water (hydro), so that estimate is split 50/50.
     - No plant in North Dakota reports net generation, so its estimate keeps a blank
-      region, and is logged.
+      interconnection, and is logged.
     """
     generation_fuel = apply_dtypes(
         pd.DataFrame(
@@ -1239,7 +1257,7 @@ def test_allocate_state_fuel_increments(caplog):
                 "plant_id_eia": [1, 1, 2, 3],
                 "state": ["SD"] * 4,
                 "energy_source_code": ["NG", "NG", "NG", "SUN"],
-                "region": ["eastern", "eastern", "western", "western"],
+                "interconnection": ["eastern", "eastern", "western", "western"],
                 "net_generation_mwh": [100.0, 200.0, 100.0, 200.0],
             }
         )
@@ -1258,7 +1276,7 @@ def test_allocate_state_fuel_increments(caplog):
         result = grid_gross_loss.allocate_state_fuel_increments(
             state_fuel_increments, generation_fuel
         )
-    values = result.set_index(["state", "energy_source_code", "region"])[
+    values = result.set_index(["state", "energy_source_code", "interconnection"])[
         "net_generation_mwh"
     ]
 
@@ -1270,9 +1288,9 @@ def test_allocate_state_fuel_increments(caplog):
     assert values[("SD", "WAT", "western")] == pytest.approx(30.0)
     # North Dakota's estimate can't be placed, but it's still counted
     north_dakota = result[result["state"] == "ND"]
-    assert north_dakota["region"].isna().all()
+    assert north_dakota["interconnection"].isna().all()
     assert north_dakota["net_generation_mwh"].sum() == 5.0
-    assert "couldn't be placed in a region" in caplog.text
+    assert "couldn't be placed in an interconnection" in caplog.text
     # no total changes
     assert result["net_generation_mwh"].sum() == pytest.approx(105.0)
 
@@ -1329,16 +1347,17 @@ def test_aggregate_eia930_interchange():
     assert (result["report_date"] == REPORT_DATE).all()
 
 
-def test_calculate_region_trade(caplog):
+def test_calculate_interconnection_trade(caplog):
     """Each country's imports and exports (from Form EIA-111) should be split by the
-    regions' flows with that country in EIA-930, and the flows between regions should
-    be summed by importing and exporting region.
+    interconnections' flows with that country in EIA-930, and the flows between
+    interconnections should be summed by importing and exporting interconnection.
 
     - Canada exports 100 MWh to the U.S., and EIA-930 shows 30 MWh flowing from Canada
       to the Eastern interconnection and 10 MWh to the Western interconnection.
     - The U.S. exports 10 MWh to Canada, all from the Eastern interconnection.
-    - Mexico exports 6 MWh to ERCOT. The U.S. exports 4 MWh to Mexico, but EIA-930
-      shows no flows to Mexico, so they can't be placed and are kept without a region.
+    - Mexico exports 6 MWh to ERCOT. The U.S. exports 4 MWh to Mexico, but EIA-930 shows
+      no flows to Mexico, so they can't be placed and are kept without an
+      interconnection.
     - 90 MWh flows from the Eastern to the Western interconnection, and 20 MWh back.
     """
     international_trade = apply_dtypes(
@@ -1376,11 +1395,11 @@ def test_calculate_region_trade(caplog):
         )
     )
     with caplog.at_level(logging.WARNING):
-        result = grid_gross_loss.calculate_region_trade(
+        result = grid_gross_loss.calculate_interconnection_trade(
             international_trade, interchange
         )
 
-    trade = result.set_index("region")
+    trade = result.set_index("interconnection")
     assert trade.loc["eastern", "international_imports_mwh"] == pytest.approx(75.0)
     assert trade.loc["western", "international_imports_mwh"] == pytest.approx(25.0)
     assert trade.loc["ercot", "international_imports_mwh"] == pytest.approx(6.0)
@@ -1389,10 +1408,10 @@ def test_calculate_region_trade(caplog):
     assert trade.loc["eastern", "interregional_imports_mwh"] == 20.0
     assert trade.loc["western", "interregional_imports_mwh"] == 90.0
     assert trade.loc["western", "interregional_exports_mwh"] == 20.0
-    # exports to Mexico can't be placed, so they're kept without a region
-    unplaced = result[result["region"].isna()]
+    # exports to Mexico can't be placed, so they're kept without an interconnection
+    unplaced = result[result["interconnection"].isna()]
     assert unplaced["international_exports_mwh"].sum() == pytest.approx(4.0)
-    assert "couldn't be placed in a region" in caplog.text
+    assert "couldn't be placed in an interconnection" in caplog.text
     # the national totals don't change
     assert result["international_imports_mwh"].sum() == pytest.approx(106.0)
     assert result["international_exports_mwh"].sum() == pytest.approx(14.0)
