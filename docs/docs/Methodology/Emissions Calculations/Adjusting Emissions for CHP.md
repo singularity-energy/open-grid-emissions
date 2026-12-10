@@ -40,14 +40,14 @@ The formula is undefined in three cases, which are handled as follows:
 - **Missing generation:** if net generation is missing, the electric allocation factor is the ratio of `fuel_consumed_for_electricity_mmbtu` to `fuel_consumed_mmbtu` reported in EIA-923.
 - **Zero or negative generation:** For CHP subplants (any subplant where at least one month reports non-electricity fuel input), if net generation is reported as zero or negative, and the subplant as a whole generated no electricity that month, the electric allocation factor is set to 0%, even if the generator reports non-zero `fuel_consumed_for_electricity_mmbtu` or useful thermal output, since no electricity was produced.
 
+The `eaf_method` column of the [electric allocation factors file](#electric-allocation-factors-file) records which rule set each factor: `1_formula` (the formula above), `2_reported_fuel_ratio` (missing generation), `3_chp_no_generation` (zero or negative generation), or `4_default` (any factor that is still missing is set to 100%, including when both generation and fuel are missing).
+
 ## Adjusting CEMS data for CHP
-Because the calculation of the electric allocation factor requires `net_generation_mwh` and `fuel_consumed_for_electricity_mmbtu`, neither of which are reported in CEMS, several additional steps are required to adjust CEMS data for CHP.
+Because the calculation of the electric allocation factor requires `net_generation_mwh` and `fuel_consumed_for_electricity_mmbtu`, neither of which are reported in CEMS, CEMS data is adjusted using the electric allocation factors calculated from EIA-923 data.
 
-First, we estimate `fuel_consumed_for_electricity_mmbtu` using data reported in EIA-923. For each subplant-month, we calculate the ratio between `fuel_consumed_for_electricity_mmbtu` and `fuel_consumed_mmbtu`, as reported in EIA-923. This subplant-month specific ratio is then multiplied by the reported hourly `fuel_consumed_mmbtu` in CEMS to estimate hourly `fuel_consumed for_electricity` ([Deetjen and Azevedo 2019](https://doi.org/10.1021/acs.est.9b02500)). If a subplant-specific ratio cannot be calculated, we use a plant-month specific ratio. Once this value is calculated, we can calculate `useful_thermal_output_for_heating_mmbtu` as described above.
+For each subplant-month, we average the EIA-923 electric allocation factors of each energy source, weighted by `fuel_consumed_mmbtu`, since CEMS data is not reported by energy source. If a subplant-specific factor cannot be calculated, we use a plant-month specific factor, and if that cannot be calculated, the factor is set to 100%.
 
-Since electric allocation factor also relies on `net_generation_mwh`, we must first convert `gross_generation_mwh` to `net_generation_mwh`. That methdology is described in detail [here](../Converting%20Gross%20to%20Net%20Generation.md).
-
-For each CEMS subplant, a unique electric allocation factor is calculated for for each hour.
+For each CEMS subplant, a unique electric allocation factor is used for each month.
 
 Once the electric allocation factor is available, a new value for `fuel_consumed_for_electricity_mmbtu` is calculated by multiplying the factor by the original `fuel_consumed_mmbtu` value.
 
