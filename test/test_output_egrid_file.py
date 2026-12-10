@@ -469,6 +469,18 @@ def results(tmp_path, monkeypatch):
             "fuel_consumed_mmbtu": [6900.0, 100.0, 100.0, 1000.0],
         }
     ).to_csv(outputs_folder / "subplant_eia923_2024.csv.zip", index=False)
+    # electric allocation factors of CHP plants: plant 1's second subplant is not CHP
+    # and has a negative thermal output, and plant 2 is in the file but is not flagged
+    # as CHP in the results
+    pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 2],
+            "subplant_id": [1, 2, 1],
+            "report_date": ["2024-01-01", "2024-06-01", "2024-06-01"],
+            "energy_source_code": ["NG", "NG", "SUN"],
+            "gross_thermal_output_for_heating_mmbtu": [1000.0, -100.0, 50.0],
+        }
+    ).to_csv(outputs_folder / "electric_allocation_factors_2024.csv.zip", index=False)
     # grid gross loss results for two interconnections, the U.S., and records that
     # couldn't be placed in an interconnection
     (tmp_path / "2024/grid_gross_loss").mkdir(parents=True)
@@ -1309,7 +1321,7 @@ def test_egrid_tables_have_every_column(results):
     assert list(tables["NRL"]["NRNAMEPCAP"]) == [100.0, 50.0]
     assert list(tables["US"]["USNAMEPCAP"]) == [150.0]
     # columns that OGE does not calculate are blank
-    assert tables["PLNT"]["ELCALLOC"].isna().all()
+    assert tables["PLNT"]["SUBRGN"].isna().all()
 
 
 def test_convert_to_metric():
@@ -1351,7 +1363,7 @@ def test_write_egrid_files(results):
         codes = [code for code, _, _ in columns]
         # filled columns are colored by category and blank columns are grayed out
         filled = worksheet.cell(1, codes.index("PLNGENAN") + 1)
-        blank = worksheet.cell(1, codes.index("ELCALLOC") + 1)
+        blank = worksheet.cell(1, codes.index("SUBRGN") + 1)
         assert filled.fill.fgColor.rgb == "FFF2DCDB"
         assert blank.font.color.rgb == "FFA6A6A6"
         # Hg is blank where it is incomplete, but OGE calculates it
@@ -1594,6 +1606,42 @@ def test_plant_adjustment_values_and_sources(results):
     assert pd.isna(gas["UNHGSRC"])
     assert plants.loc[2, "UNHTISRC"] == "EIA"
     assert pd.isna(plants.loc[2, "UNCO2SRC"])
+
+
+def test_plant_chp_values(results):
+    """The plant sheet's CHP values should be filled only for plants flagged as CHP:
+    - useful thermal output sums the plant's gross thermal output from the electric
+      allocation factors, including the negative value of a subplant that is not CHP
+    - the power to heat ratio is net generation in MMBtu over useful thermal output
+    - the electric allocation factor is the share of fuel OGE allocated to
+      electricity, so it agrees with the plant's CHP-adjusted values
+    - a plant in the factors file that is not flagged as CHP is left blank
+    """
+    plants = output_egrid_file.build_plant_table(2024, "2024/").set_index("ORISPL")
+    gas = plants.loc[1]
+    assert gas["USETHRMO"] == 900.0
+    assert gas["PWRTOHT"] == pytest.approx(1000.0 * 3.412142 / 900.0)
+    assert gas["ELCALLOC"] == pytest.approx(10000.0 / 12000.0)
+    assert plants.loc[2, ["USETHRMO", "PWRTOHT", "ELCALLOC"]].isna().all()
+
+
+def test_add_chp_values_blank_without_thermal_output_or_fuel():
+    """The power to heat ratio should be blank where useful thermal output is zero or
+    negative, and the electric allocation factor blank where fuel is zero, rather than
+    dividing by zero."""
+    plants = pd.DataFrame(
+        {
+            "chp_adjustment_flag": ["Yes", "Yes"],
+            "gross_thermal_output_for_heating_mmbtu": [0.0, -5.0],
+            "net_generation_mwh": [10.0, 10.0],
+            "fuel_consumed_mmbtu": [0.0, 100.0],
+            "fuel_consumed_for_electricity_mmbtu": [0.0, 90.0],
+        }
+    )
+    plants = output_egrid_file.add_chp_values(plants)
+    assert plants["power_to_heat_ratio"].isna().all()
+    assert pd.isna(plants.loc[0, "electric_allocation_factor"])
+    assert plants.loc[1, "electric_allocation_factor"] == pytest.approx(0.9)
 
 
 def test_fill_zeros_when_not_operating():

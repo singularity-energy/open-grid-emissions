@@ -33,7 +33,7 @@ def clean_eia923(
     year: int,
     calculate_nox_emissions: bool = True,
     calculate_so2_emissions: bool = True,
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """This is the coordinating function for cleaning and allocating generation and
     fuel data in EIA-923.
 
@@ -45,12 +45,15 @@ def clean_eia923(
             from fuel consumption. Defaults to True.
 
     Returns:
-        tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]: the first data frame has the
-            generation, fuel alocated and GHG emissions data, and only NOX and SO2
-            emissions if requested. The second data frame is the primary fuel table.
-            Finally, the third data frame has subplant-specific emission factors, which
-            is used for filling missing emissions data in CEMS later in the pipeline.
-            All three data frames are at the subplant level.
+        tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+            the first data frame has the generation, fuel alocated and GHG emissions
+            data, and only NOX and SO2 emissions if requested. The second data frame is
+            the primary fuel table. The third data frame has subplant-specific emission
+            factors, which is used for filling missing emissions data in CEMS later in
+            the pipeline. The fourth data frame has EIA-923 generation and fuel by
+            subplant-month and energy source. Finally, the fifth data frame has the
+            electric allocation factor of each subplant-month and energy source, which
+            is used to adjust CEMS data for CHP later in the pipeline.
     """
     # Allocate fuel and generation across each generator-pm-energy source
     gf = load_data.load_pudl_table("out_eia923__monthly_generation_fuel_combined", year)
@@ -224,7 +227,12 @@ def clean_eia923(
         how_merge="left",
         validate_merge="m:1",
     )
-    gen_fuel_allocated = emissions.adjust_fuel_and_emissions_for_chp(gen_fuel_allocated)
+    electric_allocation_factors = emissions.calculate_electric_allocation_factor(
+        gen_fuel_allocated
+    )
+    gen_fuel_allocated = emissions.adjust_fuel_and_emissions_for_chp(
+        gen_fuel_allocated, electric_allocation_factors
+    )
 
     gen_fuel_allocated = emissions.calculate_co2e_mass(
         gen_fuel_allocated, year, gwp_horizon=100, ar5_climate_carbon_feedback=True
@@ -307,6 +315,7 @@ def clean_eia923(
         primary_fuel_table,
         subplant_emission_factors,
         subplant_923,
+        electric_allocation_factors,
     )
 
 
@@ -2362,90 +2371,6 @@ def filter_to_ba_local_year(df: pd.DataFrame, year: int) -> pd.DataFrame:
     return df.merge(
         ba_local_year_hours, on=["ba_code", "datetime_utc"], how="inner", validate="m:1"
     )
-
-
-def adjust_cems_for_chp(cems, eia923_allocated):
-    """
-    Adjusts CEMS fuel consumption and emissions data for CHP.
-
-    Steps:
-        1. Calculate the ratio between `fuel_consumed_for_electricity_mmbtu` and `fuel_consumed_mmbtu` in EIA-923
-        2. Use this ratio to calculate a `fuel_consumed_for_electricity_mmbtu` from the `fuel_consumed_mmbtu` data reported in CEMS
-        3. Calculate an electric allocation factor using the fuel and net generation data
-        4. Use the allocation factor to adjust emissions and fuel consumption
-    Args:
-        cems: dataframe of hourly cems data after cleaning and gross to net calculations
-        eia923_allocated: dataframe of EIA-923 data after allocation
-    """
-    # calculate a subplant fuel ratio
-    subplant_fuel_ratio = (
-        eia923_allocated.groupby(
-            ["plant_id_eia", "subplant_id", "report_date"], dropna=False
-        )[["fuel_consumed_mmbtu", "fuel_consumed_for_electricity_mmbtu"]]
-        .sum()
-        .reset_index()
-    )
-    subplant_fuel_ratio["subplant_fuel_ratio"] = (
-        subplant_fuel_ratio["fuel_consumed_for_electricity_mmbtu"]
-        / subplant_fuel_ratio["fuel_consumed_mmbtu"]
-    )
-    subplant_fuel_ratio.loc[
-        (subplant_fuel_ratio["fuel_consumed_for_electricity_mmbtu"] == 0)
-        & (subplant_fuel_ratio["fuel_consumed_mmbtu"] == 0),
-        "subplant_fuel_ratio",
-    ] = 1
-    # calculate a plant fuel ratio to fill missing values where there is not a matching subplant in CEMS
-    plant_fuel_ratio = (
-        eia923_allocated.groupby(["plant_id_eia", "report_date"], dropna=False)[
-            ["fuel_consumed_mmbtu", "fuel_consumed_for_electricity_mmbtu"]
-        ]
-        .sum()
-        .reset_index()
-    )
-    plant_fuel_ratio["plant_fuel_ratio"] = (
-        plant_fuel_ratio["fuel_consumed_for_electricity_mmbtu"]
-        / plant_fuel_ratio["fuel_consumed_mmbtu"]
-    )
-    plant_fuel_ratio.loc[
-        (plant_fuel_ratio["fuel_consumed_for_electricity_mmbtu"] == 0)
-        & (plant_fuel_ratio["fuel_consumed_mmbtu"] == 0),
-        "plant_fuel_ratio",
-    ] = 1
-
-    # merge the fuel ratios into cems and fill missing subplant ratios with plant ratios
-    cems = cems.merge(
-        subplant_fuel_ratio[
-            ["plant_id_eia", "subplant_id", "report_date", "subplant_fuel_ratio"]
-        ],
-        how="left",
-        on=["plant_id_eia", "subplant_id", "report_date"],
-        validate="m:1",
-    )
-    cems = cems.merge(
-        plant_fuel_ratio[["plant_id_eia", "report_date", "plant_fuel_ratio"]],
-        how="left",
-        on=["plant_id_eia", "report_date"],
-        validate="m:1",
-    )
-    cems["subplant_fuel_ratio"] = cems["subplant_fuel_ratio"].fillna(
-        cems["plant_fuel_ratio"]
-    )
-
-    # if there are any missing ratios, assume that the ratio is 1
-    cems["subplant_fuel_ratio"] = cems["subplant_fuel_ratio"].fillna(1)
-
-    # calculate fuel_consumed_for_electricity_mmbtu
-    cems["fuel_consumed_for_electricity_mmbtu"] = (
-        cems["fuel_consumed_mmbtu"] * cems["subplant_fuel_ratio"]
-    )
-
-    # remove intermediate columns in-place
-    cems.drop(columns=["subplant_fuel_ratio", "plant_fuel_ratio"], inplace=True)
-
-    # add adjusted emissions columns
-    cems = emissions.adjust_fuel_and_emissions_for_chp(cems)
-
-    return cems
 
 
 def identify_hourly_data_source(eia923_allocated, cems, year):

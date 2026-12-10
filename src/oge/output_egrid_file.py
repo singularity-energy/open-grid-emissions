@@ -366,6 +366,9 @@ PLANT_DATA_SOURCES = {
     "CHPCO2E": "co2e_mass_lb_chp_adjustment",
     "RMBMFLAG": "biomass_adjustment_flag",
     "CHPFLAG": "chp_adjustment_flag",
+    "USETHRMO": "gross_thermal_output_for_heating_mmbtu",
+    "PWRTOHT": "power_to_heat_ratio",
+    "ELCALLOC": "electric_allocation_factor",
     # sources of the unadjusted values, from OGE's plant metadata
     "UNNOXSRC": "nox_mass_lb_source",
     "UNNOZSRC": "nox_mass_lb_ozone_season_source",
@@ -1045,7 +1048,14 @@ def build_plant_table(year: int, path_prefix: str) -> pd.DataFrame:
     plants = plants.merge(
         load_coal_flags(path_prefix, year), on="plant_id_eia", how="left"
     )
+    plants = plants.merge(
+        load_plant_thermal_output(path_prefix, year),
+        on="plant_id_eia",
+        how="left",
+        validate="1:1",
+    )
     plants = add_adjustment_values(plants)
+    plants = add_chp_values(plants)
     table = build_sheet_rows(
         plants,
         PLANT_DATA_SOURCES,
@@ -1437,6 +1447,33 @@ def load_coal_flags(path_prefix: str, year: int) -> pd.DataFrame:
     )
 
 
+def load_plant_thermal_output(path_prefix: str, year: int) -> pd.DataFrame:
+    """Sums the gross thermal output of each CHP plant from OGE's electric allocation
+    factors, which is eGRID's definition of useful thermal output: 80% of the fuel not
+    consumed for electricity, from EIA-923 data.
+
+    Args:
+        path_prefix (str): prefix of the outputs folder of the year, e.g. "2024/".
+        year (int): data year.
+
+    Returns:
+        pd.DataFrame: plant_id_eia and gross_thermal_output_for_heating_mmbtu of each
+            plant in the electric allocation factors file, which has only CHP plants.
+    """
+    factors = pd.read_csv(
+        outputs_folder(f"{path_prefix}electric_allocation_factors_{year}.csv.zip"),
+        usecols=["plant_id_eia", "gross_thermal_output_for_heating_mmbtu"],
+    )
+    thermal_output = (
+        factors.groupby("plant_id_eia", dropna=False)[
+            "gross_thermal_output_for_heating_mmbtu"
+        ]
+        .sum(min_count=1)
+        .reset_index()
+    )
+    return thermal_output
+
+
 def list_data_sources(
     subplants: pd.DataFrame, column: str, suffix: str = ""
 ) -> pd.DataFrame:
@@ -1561,6 +1598,43 @@ def add_adjustment_values(plants: pd.DataFrame) -> pd.DataFrame:
     )
     plants["biomass_adjustment_flag"] = biomass_adjusted.map({True: "Yes"})
     plants["chp_adjustment_flag"] = chp_adjusted.map({True: "Yes"})
+    return plants
+
+
+def add_chp_values(plants: pd.DataFrame) -> pd.DataFrame:
+    """Adds the useful thermal output, power to heat ratio and electric allocation
+    factor of each CHP plant, blank for plants that are not flagged as CHP, as in
+    eGRID.
+
+    The useful thermal output is eGRID's definition (gross thermal output, from
+    `load_plant_thermal_output()`). The power to heat ratio is the plant's net
+    generation in MMBtu divided by its useful thermal output, blank where the thermal
+    output is zero or negative. The electric allocation factor is the share of the
+    plant's fuel that OGE allocated to electricity, which is the fuel-weighted average
+    of the factors OGE applied, so it is consistent with the plant's CHP-adjusted
+    emissions. eGRID instead calculates one factor from each plant's annual totals.
+
+    Args:
+        plants (pd.DataFrame): annual plant data with the CHP flag of
+            `add_adjustment_values()` and the gross thermal output of
+            `load_plant_thermal_output()`.
+
+    Returns:
+        pd.DataFrame: the plant data with the CHP columns of `PLANT_DATA_SOURCES`.
+    """
+    plants = plants.copy()
+    chp = plants["chp_adjustment_flag"] == "Yes"
+    thermal_output = plants["gross_thermal_output_for_heating_mmbtu"].where(chp)
+    plants["gross_thermal_output_for_heating_mmbtu"] = thermal_output
+    plants["power_to_heat_ratio"] = (
+        plants["net_generation_mwh"]
+        * ConversionFactors.mwh_to_mmbtu
+        / thermal_output.where(thermal_output > 0)
+    )
+    fuel = plants["fuel_consumed_mmbtu"]
+    plants["electric_allocation_factor"] = (
+        plants["fuel_consumed_for_electricity_mmbtu"] / fuel.where(fuel > 0)
+    ).where(chp)
     return plants
 
 

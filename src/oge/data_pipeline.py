@@ -191,7 +191,16 @@ def main(args):
         primary_fuel_table,
         subplant_emission_factors,
         subplant_eia923,
+        electric_allocation_factors,
     ) = data_cleaning.clean_eia923(year)
+    # output the electric allocation factors of CHP plants
+    output_data.output_intermediate_data(
+        emissions.select_chp_plants(electric_allocation_factors),
+        "electric_allocation_factors",
+        path_prefix,
+        year,
+        args.skip_outputs,
+    )
     # output primary fuel table
     output_data.output_intermediate_data(
         primary_fuel_table,
@@ -394,7 +403,13 @@ def main(args):
     # 10. Adjust CEMS emission data for CHP
     ####################################################################################
     logger.info("10. Adjusting CEMS emissions for CHP")
-    cems = data_cleaning.adjust_cems_for_chp(cems, eia923_allocated)
+    # CEMS does not report the data needed to calculate electric allocation factors, so
+    # use the factors calculated from EIA-923 data
+    cems_factors = emissions.calculate_cems_electric_allocation_factors(
+        cems, electric_allocation_factors
+    )
+    cems = emissions.adjust_fuel_and_emissions_for_chp(cems, cems_factors)
+    del electric_allocation_factors, cems_factors
     cems = emissions.calculate_co2e_mass(
         cems, year, gwp_horizon=100, ar5_climate_carbon_feedback=True
     )
