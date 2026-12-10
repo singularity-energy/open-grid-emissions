@@ -265,21 +265,38 @@ def identify_geothermal_generator_geotype(year: int) -> pd.DataFrame:
     return geothermal_geotype
 
 
-def adjust_fuel_and_emissions_for_chp(df: pd.DataFrame) -> pd.DataFrame:
-    """Allocates total emissions for electricity generation.
+def adjust_fuel_and_emissions_for_chp(
+    df: pd.DataFrame, electric_allocation_factors: pd.DataFrame
+) -> pd.DataFrame:
+    """Allocates total fuel and emissions to electricity generation using electric
+    allocation factors.
+
+    The factors are merged on the subplant-month, and on the energy source if the
+    factors have an 'energy_source_code' column.
 
     Args:
         df (pd.DataFrame): dataframe containing fuel and emissions columns mapped to
-            'subplant_id'. Must contain fuel_consumed_mmbtu, 'net_generation_mwh',
-            and 'fuel_consumed_mmbtu_for_electricity' columns
+            'subplant_id'. Must contain a 'fuel_consumed_mmbtu' column.
+        electric_allocation_factors (pd.DataFrame): factors with an
+            'electric_allocation_factor' column, unique by 'plant_id_eia',
+            'subplant_id', 'report_date' and, if present, 'energy_source_code'
 
     Returns:
-        pd.DataFrame: the input dataframe with '_for_electricity' columns added for all
-            fuel and emissions columns
+        pd.DataFrame: the input dataframe with 'fuel_consumed_for_electricity_mmbtu'
+            overwritten by the allocated value, and '_for_electricity' columns added for
+            all emissions columns
     """
 
-    # calculate the electric allocation factor
-    df = calculate_electric_allocation_factor(df)
+    # merge the electric allocation factor into the data
+    merge_keys = ["plant_id_eia", "subplant_id", "report_date"]
+    if "energy_source_code" in electric_allocation_factors.columns:
+        merge_keys += ["energy_source_code"]
+    df = df.merge(
+        electric_allocation_factors[merge_keys + ["electric_allocation_factor"]],
+        how="left",
+        on=merge_keys,
+        validate="m:1",
+    )
 
     # overwrite the fuel consumed for electricity value using the allocation factor
     df["fuel_consumed_for_electricity_mmbtu"] = (
@@ -346,7 +363,8 @@ def adjust_fuel_and_emissions_for_chp(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def calculate_electric_allocation_factor(df: pd.DataFrame) -> pd.DataFrame:
-    """Calculates an electric allocation factor for each subplant.
+    """Calculates an electric allocation factor for each subplant-month and energy
+    source in EIA-923 data.
 
     The methodology is based on the formula in the eGRID2020 technical guide.
 
@@ -354,30 +372,34 @@ def calculate_electric_allocation_factor(df: pd.DataFrame) -> pd.DataFrame:
     generator_id or emissions_unit_id_epa since fuel consumption and generation data are
     not always assigned to the same generator within a subplant.
 
-    Calculates a unique EAF for each subplant-month (and fuel, for EIA-923).
+    The factors are calculated from EIA-923 data only, because CEMS does not report
+    fuel consumed for electricity or useful thermal output. CEMS data is adjusted
+    using these factors (see `calculate_cems_electric_allocation_factors`).
 
-    The formula is undefined or misleading in some cases, which are handled as follows:
-        - When generation is missing, the EAF is the reported ratio of fuel consumed
-          for electricity to total fuel consumed.
-        - At CHP subplants (subplants that report useful thermal output in any month),
-          the EAF is set to zero when generation is zero or negative (both for the row
-          and across all fuels in the subplant-month), even if useful thermal output or
-          fuel for electricity is reported, since no electricity was produced.
-        - Any remaining missing factors are set to one.
+    The formula is undefined or misleading in some cases, which are handled as follows.
+    The rule that sets each factor is recorded in an 'eaf_method' column, numbered in
+    the order the rules are applied (a later rule overwrites an earlier one):
+        1. The eGRID formula: generation / (generation + useful thermal output),
+           clipped to between zero and one.
+        2. When generation is missing, the EAF is the reported ratio of fuel consumed
+           for electricity to total fuel consumed.
+        3. At CHP subplants (subplants that report useful thermal output in any month),
+           the EAF is set to zero when generation is zero or negative (both for the row
+           and across all fuels in the subplant-month), even if useful thermal output or
+           fuel for electricity is reported, since no electricity was produced.
+        4. Any remaining missing factors are set to one.
 
     Args:
-        df (pd.DataFrame): dataframe with 'fuel_consumed_mmbtu', 'net_generation_mwh',
-            and 'fuel_consumed_for_electricity_mmbtu' columns, mapped to 'subplant_id'
+        df (pd.DataFrame): EIA-923 data with 'fuel_consumed_mmbtu',
+            'net_generation_mwh', and 'fuel_consumed_for_electricity_mmbtu' columns,
+            mapped to 'subplant_id' and 'energy_source_code'
 
     Returns:
-        pd.DataFrame: the input dataframe with an 'electric_allocation_factor' column
-            added
+        pd.DataFrame: one row per subplant-month and energy source, containing the
+            reported fuel and generation used in the calculation, the gross and useful
+            thermal output, the 'electric_allocation_factor' and the 'eaf_method'
     """
-    groupby_cols = ["plant_id_eia", "subplant_id", "report_date"]
-    # for EIA-923 we want to group on energy_source_code as well, but this does not
-    # exist in CEMS
-    if "energy_source_code" in df.columns:
-        groupby_cols += ["energy_source_code"]
+    groupby_cols = ["plant_id_eia", "subplant_id", "report_date", "energy_source_code"]
 
     df_subplant = (
         df.groupby(groupby_cols)[
@@ -416,12 +438,20 @@ def calculate_electric_allocation_factor(df: pd.DataFrame) -> pd.DataFrame:
     df_subplant["electric_allocation_factor"] = df_subplant["generation_mmbtu"] / (
         df_subplant["generation_mmbtu"] + df_subplant["useful_thermal_output_mmbtu"]
     )
+    df_subplant = df_subplant.drop(columns=["generation_mmbtu"])
 
     # if the allocation factor < 0, set to zero
     # if the allocation factor > 1, set to one
     df_subplant["electric_allocation_factor"] = df_subplant[
         "electric_allocation_factor"
     ].clip(0, 1)
+    # record which rule set each factor, as each rule below overwrites earlier ones
+    df_subplant["eaf_method"] = pd.Series(
+        pd.NA, index=df_subplant.index, dtype="string"
+    )
+    df_subplant.loc[df_subplant["electric_allocation_factor"].notna(), "eaf_method"] = (
+        "1_formula"
+    )
 
     # where generation is missing, use the reported fraction of fuel for electricity
     missing_generation = df_subplant["net_generation_mwh"].isna()
@@ -429,6 +459,10 @@ def calculate_electric_allocation_factor(df: pd.DataFrame) -> pd.DataFrame:
         df_subplant.loc[missing_generation, "fuel_consumed_for_electricity_mmbtu"]
         / df_subplant.loc[missing_generation, "fuel_consumed_mmbtu"]
     ).clip(0, 1)
+    df_subplant.loc[
+        missing_generation & df_subplant["electric_allocation_factor"].notna(),
+        "eaf_method",
+    ] = "2_reported_fuel_ratio"
 
     # at CHP subplants, set the factor to zero when no electricity was generated (zero
     # or negative generation, for this fuel and across the subplant-month)
@@ -441,27 +475,176 @@ def calculate_electric_allocation_factor(df: pd.DataFrame) -> pd.DataFrame:
     subplant_month_generation = df_subplant.groupby(
         ["plant_id_eia", "subplant_id", "report_date"], dropna=False
     )["net_generation_mwh"].transform("sum", min_count=1)
-    df_subplant.loc[
+    chp_no_generation = (
         chp_subplant
         & (df_subplant["net_generation_mwh"] <= 0)
-        & (subplant_month_generation <= 0),
-        "electric_allocation_factor",
-    ] = 0
+        & (subplant_month_generation <= 0)
+    )
+    df_subplant.loc[chp_no_generation, "electric_allocation_factor"] = 0
+    df_subplant.loc[chp_no_generation, "eaf_method"] = "3_chp_no_generation"
 
     # fill any missing factors with 1
+    df_subplant["eaf_method"] = df_subplant["eaf_method"].fillna("4_default")
     df_subplant["electric_allocation_factor"] = (
         df_subplant["electric_allocation_factor"].fillna(1).astype("float32")
     )
 
-    # merge the allocation factors back into the original dataframe
-    df = df.merge(
-        df_subplant[groupby_cols + ["electric_allocation_factor"]],
-        how="left",
-        on=groupby_cols,
-        validate="m:1",
+    df_subplant = apply_dtypes(df_subplant)
+    return df_subplant
+
+
+def select_chp_plants(electric_allocation_factors: pd.DataFrame) -> pd.DataFrame:
+    """Selects the electric allocation factors of CHP plants, to export as an
+    intermediate output.
+
+    A plant is kept if any of its factors is less than one, which is the case wherever
+    a subplant reports useful thermal output. Every row at those plants is kept,
+    including subplants that are not CHP, because plant totals (like eGRID's useful
+    thermal output) include them. Plants that are not in the table have an electric
+    allocation factor of one.
+
+    Args:
+        electric_allocation_factors (pd.DataFrame): the table returned by
+            `calculate_electric_allocation_factor`
+
+    Returns:
+        pd.DataFrame: the factors at CHP plants
+    """
+    chp_plants = electric_allocation_factors.loc[
+        electric_allocation_factors["electric_allocation_factor"] < 1, "plant_id_eia"
+    ].unique()
+    chp_factors = electric_allocation_factors[
+        electric_allocation_factors["plant_id_eia"].isin(chp_plants)
+    ]
+
+    column_order = [
+        "plant_id_eia",
+        "subplant_id",
+        "report_date",
+        "energy_source_code",
+        "fuel_consumed_mmbtu",
+        "fuel_consumed_for_electricity_mmbtu",
+        "net_generation_mwh",
+        "gross_thermal_output_for_heating_mmbtu",
+        "useful_thermal_output_mmbtu",
+        "electric_allocation_factor",
+        "eaf_method",
+    ]
+    chp_factors = chp_factors[column_order]
+    chp_factors = chp_factors.sort_values(
+        ["plant_id_eia", "subplant_id", "report_date", "energy_source_code"]
+    ).reset_index(drop=True)
+
+    return chp_factors
+
+
+def calculate_cems_electric_allocation_factors(
+    cems: pd.DataFrame, electric_allocation_factors: pd.DataFrame
+) -> pd.DataFrame:
+    """Calculates the electric allocation factor of each CEMS subplant-month from the
+    factors calculated from EIA-923 data.
+
+    CEMS does not report fuel consumed for electricity or useful thermal output, so
+    CEMS data uses the factors calculated from EIA-923. Because CEMS data is not
+    reported by energy source, the factors of each subplant-month are averaged across
+    energy sources, weighted by fuel consumed. This gives the same fuel for electricity
+    as the allocated EIA-923 data. Where a CEMS subplant-month has no EIA-923 fuel
+    data, the plant-month average is used, and any remaining missing factors are set to
+    one. A subplant-month or plant-month with zero total fuel has a factor of one.
+
+    Args:
+        cems (pd.DataFrame): CEMS data with 'plant_id_eia', 'subplant_id' and
+            'report_date' columns
+        electric_allocation_factors (pd.DataFrame): the table returned by
+            `calculate_electric_allocation_factor`
+
+    Returns:
+        pd.DataFrame: one row per CEMS subplant-month with an
+            'electric_allocation_factor' column
+    """
+    # calculate fuel consumed for electricity, to weight the factors by fuel
+    factors = electric_allocation_factors.copy()[
+        [
+            "plant_id_eia",
+            "subplant_id",
+            "report_date",
+            "fuel_consumed_mmbtu",
+            "electric_allocation_factor",
+        ]
+    ]
+    factors["fuel_for_electricity_mmbtu"] = (
+        factors["fuel_consumed_mmbtu"] * factors["electric_allocation_factor"]
     )
 
-    return df
+    # average the factors of each subplant-month and each plant-month
+    subplant_factors = calculate_fuel_weighted_factor(
+        factors, ["plant_id_eia", "subplant_id", "report_date"], "subplant_factor"
+    )
+    plant_factors = calculate_fuel_weighted_factor(
+        factors, ["plant_id_eia", "report_date"], "plant_factor"
+    )
+
+    # assign a factor to each CEMS subplant-month
+    cems_factors = cems[
+        ["plant_id_eia", "subplant_id", "report_date"]
+    ].drop_duplicates()
+    cems_factors = cems_factors.merge(
+        subplant_factors,
+        how="left",
+        on=["plant_id_eia", "subplant_id", "report_date"],
+        validate="1:1",
+    )
+    cems_factors = cems_factors.merge(
+        plant_factors, how="left", on=["plant_id_eia", "report_date"], validate="m:1"
+    )
+    logger.info(
+        "Electric allocation factors of CEMS subplant-months: "
+        f"{cems_factors['subplant_factor'].notna().sum()} from the EIA-923 subplant, "
+        f"{(cems_factors['subplant_factor'].isna() & cems_factors['plant_factor'].notna()).sum()} "
+        "from the EIA-923 plant, "
+        f"{(cems_factors['subplant_factor'].isna() & cems_factors['plant_factor'].isna()).sum()} "
+        "set to one"
+    )
+    cems_factors["electric_allocation_factor"] = (
+        cems_factors["subplant_factor"]
+        .fillna(cems_factors["plant_factor"])
+        .fillna(1)
+        .astype("float32")
+    )
+    cems_factors = cems_factors.drop(columns=["subplant_factor", "plant_factor"])
+
+    return cems_factors
+
+
+def calculate_fuel_weighted_factor(
+    factors: pd.DataFrame, groupby_cols: list[str], factor_name: str
+) -> pd.DataFrame:
+    """Calculates the fuel-weighted average electric allocation factor of each group.
+
+    Args:
+        factors (pd.DataFrame): factors with 'fuel_consumed_mmbtu' and
+            'fuel_for_electricity_mmbtu' (fuel times the factor) columns
+        groupby_cols (list[str]): the columns that define each group
+        factor_name (str): the name of the column of averaged factors
+
+    Returns:
+        pd.DataFrame: one row per group with a `factor_name` column, which is blank
+            where the group has no fuel data and one where its total fuel is zero
+    """
+    grouped = (
+        factors.groupby(groupby_cols, dropna=False)[
+            ["fuel_consumed_mmbtu", "fuel_for_electricity_mmbtu"]
+        ]
+        .sum(min_count=1)
+        .reset_index()
+    )
+    grouped[factor_name] = (
+        grouped["fuel_for_electricity_mmbtu"] / grouped["fuel_consumed_mmbtu"]
+    )
+    # with no fuel to allocate, all of it is allocated to electricity
+    grouped.loc[grouped["fuel_consumed_mmbtu"] == 0, factor_name] = 1
+
+    return grouped[groupby_cols + [factor_name]]
 
 
 def adjust_emissions_for_biomass(
