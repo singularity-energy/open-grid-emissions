@@ -36,9 +36,9 @@ Each of these data categories includes data at different temporal resolutions (h
 
 OGE also publishes each year's annual results in the layout of EPA's eGRID data file, for users who already work with eGRID. The `eGRID` folder of each year's results holds an Excel workbook in U.S. units (`oge_egrid{year}_data.xlsx`) and one in metric units (`oge_egrid{year}_data_metric.xlsx`). Each workbook has eGRID's sheets, columns, and column codes:
 
-* **Unit (UNT)**: CEMS-reporting units, from OGE's cleaned CEMS data, with unit attributes from EPA's CAMPD facility files and stack heights from EIA-860.
+* **Unit (UNT)**: CEMS-reporting units, from OGE's cleaned CEMS data, with unit attributes from EPA's CAMPD facility files and stack heights from EIA-860 (the tallest operating or standby stack of each unit's boiler).
 * **Generator (GEN)**: generators, from OGE's EIA-923 data allocated to generators, with generator attributes from EIA-860.
-* **Plant (PLNT)**: plants, from OGE's plant results and plant attributes.
+* **Plant (PLNT)**: plants, from OGE's plant results and plant attributes. The CHP values are filled only for plants that OGE flags as CHP, with useful thermal output from the [electric allocation factors file](../Methodology/Emissions%20Calculations/Adjusting%20Emissions%20for%20CHP.md#electric-allocation-factors-file).
 * **State (ST), balancing authority (BA), NERC region (NRL), and U.S. (US)**: summed from OGE's subplant results, using each plant's `state`, `ba_code` and `nerc_region` in the plant static attributes. The U.S. sums every plant with a BA, so the BA and U.S. totals equal OGE's power sector results. Nonbaseload values on all four sheets are summed from the plant sheet, using each plant's nonbaseload factor (see [Nonbaseload Emission Rates](../Methodology/Emissions%20Calculations/Nonbaseload%20Emission%20Rates.md)).
 
 * **Grid gross loss (GGL)**: OGE's grid gross loss for each interconnection and the U.S., from OGE's grid gross loss results (see below).
