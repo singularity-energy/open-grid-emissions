@@ -1,0 +1,76 @@
+Flag,SUBRGN,Balancing Authority Code,Balancing Authority Name,source
+,SRSO,AEC,PowerSouth Energy Cooperative,egrid2023
+,SRMW,AECI,"Associated Electric Cooperative, Inc.",egrid2023
+,NWPP,AVA,Avista Corporation,egrid2023
+,AZNM,AZPS,Arizona Public Service Company,egrid2023
+,CAMX,BANC,Balancing Authority of Northern California,egrid2023
+,NWPP,BPAT,Bonneville Power Administration,egrid2023
+,NWPP,CHPD,Public Utility District No. 1 of Chelan County,egrid2023
+,CAMX,CISO,California Independent System Operator,egrid2023
+,SRVC,CPLE,Progress Energy Carolinas - EAST,egrid2023
+,SRVC,CPLW,Duke Energy Progress West,egrid2023
+,NWPP,CSTO,"Constellation Energy Control and Dispatch, LLC",egrid2023
+,AZNM,DEAA,"Arlington Valley, LLC - AVBA",egrid2023
+,NWPP,DOPD,PUD No. 1 of Douglas County,egrid2023
+,SRVC,DUK,Duke Energy Carolinas,egrid2023
+,SRMW,EEI,"Electric Energy, Inc.",egrid2023
+,AZNM,EPE,El Paso Electric Company,egrid2023
+,ERCT,ERCO,"Electric Reliability Council of Texas, Inc.",egrid2023
+,FRCC,FMPP,Florida Municipal Power Pool,egrid2023
+,FRCC,FPC,Progress Energy Florida,egrid2023
+,FRCC,FPL,Florida Power & Light Company,egrid2023
+,NWPP,GCPD,"Public Utility District No. 2 of Grant County, Washington",egrid2023
+,AZNM,GRIF,"Griffith Energy, LLC",egrid2023
+,AZNM,GRMA,"Gila River Power, LLC",egrid2023
+,FRCC,GVL,Gainesville Regional Utilities,egrid2023
+,NWPP,GWA,"NaturEner Power Watch, LLC (GWA)",egrid2023
+,AZNM,HGMA,"New Harquahala Generating Company, LLC - HGBA",egrid2023
+,FRCC,HST,City of Homestead,egrid2023
+,AZNM,IID,Imperial Irrigation District,egrid2023
+,NWPP,IPCO,Idaho Power Company,egrid2023
+,NEWE,ISNE,ISO New England Inc.,egrid2023
+,FRCC,JEA,JEA,egrid2023
+,CAMX,LDWP,Los Angeles Department of Water and Power,egrid2023
+,SRTV,LGEE,LG&E and KU Services Company as agent for Louisville Gas and Electric Company and Kentucky Utilities,egrid2023
+,,MISO,"Midcontinent Independent Transmission System Operator, Inc..",egrid2023
+,,NEVP,Nevada Power Company,egrid2023
+,FRCC,NSB,"New Smyrna Beach, Utilities Commission of",egrid2023
+,NWPP,NWMT,NorthWestern Energy (NWMT),egrid2023
+,,NYIS,New York Independent System Operator,egrid2023
+,RFCW,OVEC,Ohio Valley Electric Corporation,egrid2023
+,NWPP,PACE,PacifiCorp - East,egrid2023
+,NWPP,PACW,PacifiCorp - West,egrid2023
+,NWPP,PGE,Portland General Electric Company,egrid2023
+,,PJM,"PJM Interconnection, LLC",egrid2023
+,AZNM,PNM,Public Service Company of New Mexico,egrid2023
+,RMPA,PSCO,Public Service Company of Colorado,egrid2023
+,NWPP,PSEI,Puget Sound Energy,egrid2023
+,SRVC,SC,South Carolina Public Service Authority,egrid2023
+,SRVC,SCEG,South Carolina Electric & Gas Company,egrid2023
+,NWPP,SCL,Seattle City Light,egrid2023
+,FRCC,SEC,Seminole Electric Cooperative,egrid2023
+,SRVC,SEPA,Southeastern Power Administration,egrid2023
+,SRSO,SOCO,"Southern Company Services, Inc. - Trans",egrid2023
+,,SPA,Southwestern Power Administration,egrid2023
+,AZNM,SRP,Salt River Project,egrid2023
+,,SWPP,Southwest Power Pool,egrid2023
+,FRCC,TAL,City of Tallahassee,egrid2023
+,FRCC,TEC,Tampa Electric Company,egrid2023
+,AZNM,TEPC,Tucson Electric Power Company,egrid2023
+,CAMX,TIDC,Turlock Irrigation District,egrid2023
+,NWPP,TPWR,"City of Tacoma, Department of Public Utilities, Light Division",egrid2023
+,SRTV,TVA,Tennessee Valley Authority,egrid2023
+,,WACM,Western Area Power Administration - Rocky Mountain Region,egrid2023
+,,WALC,Western Area Power Administration - Desert Southwest Region,egrid2023
+,MROW,WAUE,Western Area Power Administration - Upper Great Plains East,egrid2023
+,,WAUW,Western Area Power Administration UGP West,egrid2023
+,NWPP,WWA,"NaturEner Wind Watch, LLC",egrid2023
+,SRVC,YAD,"Alcoa Power Generating, Inc. - Yadkin Division",egrid2023
+,NEWE,NBSO,New Brunswick System Operator,egrid2023
+,CAMX,CA,California Independent System Operator,egrid2023
+,AKGD,CEA,Chugach Electric Assn Inc,egrid2023
+,,GRID,"Gridforce Energy Management, LLC",egrid2023
+,,GRIS,Gridforce South,egrid2023
+,,HECO,Hawaiian Electric Co Inc,egrid2023
+,AKGD,AMPL,Anchorage Municipal Light & Power,egrid2023
+,NWPP,AVRN,Avangrid Renewables LLC,egrid2023
