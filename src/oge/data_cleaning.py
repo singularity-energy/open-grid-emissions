@@ -166,6 +166,11 @@ def clean_eia923(
     # test to make sure allocated totals match input totals
     validation.check_allocated_gf_matches_input_gf(year, gen_fuel_allocated)
 
+    # remove the generation and fuel that EIA-923 reports twice for plant 6559 in 2025
+    gen_fuel_allocated = remove_double_counted_data_for_plant_6559(
+        gen_fuel_allocated, year
+    )
+
     # manually update energy source code when OTH
     gen_fuel_allocated = update_energy_source_codes(gen_fuel_allocated, year)
 
@@ -308,6 +313,70 @@ def clean_eia923(
         subplant_emission_factors,
         subplant_923,
     )
+
+
+def remove_double_counted_data_for_plant_6559(
+    gen_fuel_allocated: pd.DataFrame, year: int
+) -> pd.DataFrame:
+    """Removes the generation and fuel allocated to generator GT8 of plant 6559 in 2025,
+    which EIA-923 reports twice.
+
+    In the 2025 EIA-923 generation and fuel table, plant 6559 reports a GT/NG row
+    (886,676 MWh; 6,657,791 MMBtu) that is about the sum of its CT/NG and CA/NG rows
+    (884,941 MWh; 6,665,813 MMBtu). Those rows match the generator and boiler fuel
+    tables, so the plant's other generators already account for its total, while the
+    GT/NG row is allocated to GT8, the plant's only GT generator, which is on standby.
+    The data allocated to GT8 is therefore removed rather than redistributed to the
+    other generators, which would keep the plant's total double counted.
+
+    The correction is only applied while GT8's allocated data still matches the values
+    above. Otherwise, a warning is logged, since EIA may have corrected the data and
+    this function can be removed.
+
+    Args:
+        gen_fuel_allocated (pd.DataFrame): allocated generation and fuel data by
+            generator and energy source.
+        year (int): the year of the data.
+
+    Returns:
+        pd.DataFrame: `gen_fuel_allocated` without GT8's data in 2025.
+    """
+    # NOTE: (2026-12-10) temporary correction for an error in the 2025 Final EIA-923
+    # data, which EIA has been notified of. Remove once EIA publishes corrected data.
+    if year != 2025:
+        return gen_fuel_allocated
+
+    is_gt8 = (gen_fuel_allocated["plant_id_eia"] == 6559) & (
+        gen_fuel_allocated["generator_id"] == "GT8"
+    )
+    gt8_generation = gen_fuel_allocated.loc[is_gt8, "net_generation_mwh"].sum(
+        min_count=1
+    )
+    gt8_fuel = gen_fuel_allocated.loc[is_gt8, "fuel_consumed_mmbtu"].sum(min_count=1)
+
+    # only remove the data while it still matches the double-counted values, so
+    # missing data (e.g. if EIA removes the row) is not removed either
+    still_double_counted = (
+        not pd.isna(gt8_generation)
+        and not pd.isna(gt8_fuel)
+        and np.isclose(gt8_generation, 886_676, atol=1)
+        and np.isclose(gt8_fuel, 6_657_791, atol=1)
+    )
+    if not still_double_counted:
+        logger.warning(
+            "The 2025 EIA-923 data allocated to generator GT8 of plant 6559 "
+            f"({gt8_generation} MWh; {gt8_fuel} MMBtu) no longer matches the values "
+            "that double count the plant's generation and fuel (886,676 MWh; "
+            "6,657,791 MMBtu). EIA may have corrected the data, so it was not changed, "
+            "and `remove_double_counted_data_for_plant_6559` may no longer be needed."
+        )
+        return gen_fuel_allocated
+
+    logger.info(
+        "Removing 2025 EIA-923 generation and fuel allocated to generator GT8 of plant "
+        "6559, which double counts the plant's generation and fuel"
+    )
+    return gen_fuel_allocated[~is_gt8]
 
 
 def remove_generators_without_data(gen_fuel_allocated: pd.DataFrame) -> pd.DataFrame:
