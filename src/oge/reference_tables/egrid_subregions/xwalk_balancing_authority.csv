@@ -71,6 +71,9 @@ CA,California Independent System Operator,CAMX,egrid2023
 CEA,Chugach Electric Assn Inc,AKGD,egrid2023
 GRID,"Gridforce Energy Management, LLC",,egrid2023
 GRIS,Gridforce South,,egrid2023
-HECO,Hawaiian Electric Co Inc,,egrid2023
+HECO,Hawaiian Electric Co Inc,HIOA,oge
+HELC,Hawaii Electric Light Company,HIMS,oge
+KIUC,Kauai Island Utility Cooperative,HIMS,oge
+MECO,Maui Electric Company,HIMS,oge
 AMPL,Anchorage Municipal Light & Power,AKGD,egrid2023
 AVRN,Avangrid Renewables LLC,NWPP,egrid2023

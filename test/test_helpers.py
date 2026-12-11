@@ -445,9 +445,9 @@ def test_add_plant_egrid_subregion(monkeypatch):
     The test data has one plant for each step, using keys that are in the real
     crosswalks, so a typo or a change in step order shows up as a wrong subregion. It
     also covers:
-    - a Maui plant whose transmission owner maps to HIOA and whose transmission owner
-      and utility map to HIMS, which must be HIOA, since the technical guide applies
-      the transmission owner crosswalk before the utility crosswalk;
+    - Hawaii plants on the island BAs, which must match eGRID: HIOA for Oahu (HECO)
+      and HIMS for the other islands (e.g. MECO), even where EPA's transmission owner
+      and utility rows for HECO give a Maui plant HIMS;
     - an Alaska plant with OGE's AKMS code, which the crosswalks list under BA "NA";
     - a plant-level assignment that replaces the subregion of the plant's BA;
     - a transmission owner that is not in any crosswalk, which must stay blank.
@@ -459,6 +459,7 @@ def test_add_plant_egrid_subregion(monkeypatch):
         (3, "OR", "BPAT", "WECC", pd.NA, 1),
         (4, "MN", "MISO", "MRO", 295, 1),
         (5, "HI", "HECO", "HI", 19547, 57372),
+        (8, "HI", "MECO", "HI", 19547, 1),
         (6, "AK", "AKMS", "AK", pd.NA, 18963),
         (63574, "MO", "AECI", "SERC", pd.NA, 1),
         (2248, "CO", "WACM", "WECC", pd.NA, 1),
@@ -490,7 +491,8 @@ def test_add_plant_egrid_subregion(monkeypatch):
         2: "PRMS",  # Puerto Rico
         3: "NWPP",  # BA entirely within a subregion
         4: "MROW",  # transmission owner crosswalk
-        5: "HIOA",  # transmission owner crosswalk, applied before the utility one
+        5: "HIOA",  # Oahu's BA
+        8: "HIMS",  # Maui's BA
         6: "AKMS",  # utility crosswalk, matching OGE's AKMS BA code as "NA"
         63574: "MROW",  # plant-level assignment replaces the BA's SRMW
         2248: "RMPA",  # NERC assessment area
