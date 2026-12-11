@@ -1481,6 +1481,10 @@ def clean_cems(year: int, primary_fuel_table, subplant_emission_factors):
     # Flag outliers in generation, fuel consumption and CO2 emission data
     validation.check_for_outliers_in_cems_generation_fuel_and_co2_time_series(cems)
 
+    # Flag units that report generation but no fuel, which are missing fuel and
+    # emissions data
+    validation.check_for_cems_units_with_generation_but_no_fuel(cems)
+
     # TODO: identify and remove any hourly values that appear to be outliers
     # See: https://github.com/singularity-energy/open-grid-emissions/issues/50
 
@@ -2582,7 +2586,9 @@ def identify_hourly_data_source(eia923_allocated, cems, year):
     return all_data
 
 
-def identify_partial_cems_subplants(year, cems, eia923_allocated):
+def identify_partial_cems_subplants(
+    year: int, cems: pd.DataFrame, eia923_allocated: pd.DataFrame
+) -> pd.DataFrame:
     """Identifies subplants for which data for only some units is reported in CEMS.
 
     If the number of unique emissions_unit_id_epa reported in cems for a subplant is less than the
@@ -2590,23 +2596,53 @@ def identify_partial_cems_subplants(year, cems, eia923_allocated):
     amount of fuel reported for that subplant in CEMS is less than 95% of the fuel
     reported for that subplant in EIA, then we mark the subplant-month as "partial cems"
 
+    A subplant-month is also marked as "partial cems" if at least one of its units only
+    reports generation to CEMS (see `identify_generation_only_cems_units`). The fuel
+    and emissions of these units are missing from CEMS, so the EIA data is used
+    instead, shaped using the CEMS data.
+
     This means that we will only use the cems data for this subplant month to shape the
     EIA data.
+
+    Args:
+        year (int): a four-digit year.
+        cems (pd.DataFrame): hourly unit-level CEMS data.
+        eia923_allocated (pd.DataFrame): monthly generator-level EIA-923 data.
+
+    Returns:
+        pd.DataFrame: the `hourly_data_source` ("cems" or "partial_cems_subplant") of
+            each subplant-month in CEMS.
     """
     units_in_subplant = count_total_units_in_subplant(year)
 
     # aggregate cems data to plant-unit-month
+    # NOTE: missing values are intentionally treated as zero here, since units with
+    # missing fuel are identified separately below
     cems_unit_month_agg = (
         cems.groupby(
             ["plant_id_eia", "subplant_id", "emissions_unit_id_epa", "report_date"],
             dropna=False,
-        )[["fuel_consumed_mmbtu"]]
+        )[["fuel_consumed_mmbtu", "gross_generation_mwh"]]
         .sum()
         .reset_index()
     )
 
     # create a dataframe that counts the number of units reported in CEMS in each subplant-month
     cems_units_reported = count_reported_units_in_subplant(cems_unit_month_agg)
+
+    # count the units in each subplant-month that report generation but no fuel, since
+    # their fuel and emissions are missing from CEMS
+    generation_only_units = identify_generation_only_cems_units(cems_unit_month_agg)
+    cems_units_reported = cems_units_reported.merge(
+        generation_only_units,
+        how="left",
+        on=["plant_id_eia", "subplant_id", "report_date"],
+        validate="1:1",
+    )
+    # subplant-months without generation-only units are known to have zero of them
+    cems_units_reported["generation_only_units"] = cems_units_reported[
+        "generation_only_units"
+    ].fillna(0)
 
     # merge in the total number of units that exist in each subplant
     # this will allow us to compare where a subplant-month is missing data from one or more units
@@ -2635,27 +2671,85 @@ def identify_partial_cems_subplants(year, cems, eia923_allocated):
     )
 
     # identify which subplant-months have complete or partial cems data
-    # we identify this as subplant months where the number of CEMS reported units is
-    # less than the total number of units in that subplant, AND the total, non-zero fuel
-    # reported in CEMS is less than 95% of the non-zero fuel reported in EIA
+    # subplant-months with missing units are partial if the number of CEMS reported
+    # units is less than the total number of units in that subplant (with non-zero fuel
+    # reported in CEMS), AND the total fuel reported in CEMS is less than 95% of the
+    # non-zero fuel reported in EIA. The 95% threshold allows for small differences
+    # between CEMS and EIA, e.g. if a unit's retirement date is incorrect
+    missing_units = (
+        cems_units_reported["reported_units_in_subplant"]
+        < cems_units_reported["units_in_subplant"]
+    ) & (cems_units_reported["fuel_consumed_mmbtu_cems"] > 0)
+    cems_less_than_eia = (
+        cems_units_reported["fuel_consumed_mmbtu_cems"]
+        < (cems_units_reported["fuel_consumed_mmbtu_eia"] * 0.95)
+    ) & (cems_units_reported["fuel_consumed_mmbtu_eia"] > 0)
+
+    # subplant-months with generation-only units are always missing fuel in CEMS
+    has_generation_only_units = cems_units_reported["generation_only_units"] > 0
     cems_status = cems_units_reported.assign(
-        hourly_data_source=lambda x: np.where(
-            (
-                (x.reported_units_in_subplant < x.units_in_subplant)
-                & (x.fuel_consumed_mmbtu_cems < (x.fuel_consumed_mmbtu_eia * 0.95))
-                & (x.fuel_consumed_mmbtu_cems > 0)
-                & (x.fuel_consumed_mmbtu_eia > 0)
-            ),
+        hourly_data_source=np.where(
+            (missing_units & cems_less_than_eia) | has_generation_only_units,
             "partial_cems_subplant",
             "cems",
         )
     )
+    generation_only_subplants = cems_status[has_generation_only_units]
+    if len(generation_only_subplants) > 0:
+        logger.info(
+            f"Using EIA-923 data for {len(generation_only_subplants)} subplant-months "
+            "with units that report generation but no fuel to CEMS "
+            f"({generation_only_subplants['fuel_consumed_mmbtu_eia'].sum():,.0f} "
+            "mmbtu in EIA-923):\n"
+            + generation_only_subplants.groupby(
+                ["plant_id_eia", "subplant_id"], dropna=False
+            )[["fuel_consumed_mmbtu_cems", "fuel_consumed_mmbtu_eia"]]
+            .sum(min_count=1)
+            .to_string()
+        )
 
     cems_status = cems_status[
         ["plant_id_eia", "subplant_id", "report_date", "hourly_data_source"]
     ]
 
     return cems_status
+
+
+def identify_generation_only_cems_units(cems_unit_month: pd.DataFrame) -> pd.DataFrame:
+    """Counts the units in each subplant-month that report positive gross generation
+    but no fuel consumption to CEMS.
+
+    Some units only report gross generation to CEMS and leave heat input and emissions
+    blank (or zero) in every operating hour of the month, even though they burn fuel
+    (e.g. Healy unit 2 and Sunnyside unit 1). Since a unit cannot generate without
+    burning fuel, the fuel and emissions of these units are missing from CEMS, rather
+    than zero. Units with blank or zero fuel for only some hours of the month (e.g.
+    during start-up) are not identified, since their monthly fuel is positive.
+
+    Args:
+        cems_unit_month (pd.DataFrame): monthly unit-level CEMS data with
+            "plant_id_eia", "subplant_id", "emissions_unit_id_epa", "report_date",
+            "fuel_consumed_mmbtu" and "gross_generation_mwh" columns, where missing
+            values have been summed as zero.
+
+    Returns:
+        pd.DataFrame: the number of generation-only units ("generation_only_units") in
+            each subplant-month that has at least one.
+    """
+    generation_only = cems_unit_month[
+        (cems_unit_month["fuel_consumed_mmbtu"] == 0)
+        & (cems_unit_month["gross_generation_mwh"] > 0)
+    ]
+    generation_only_units = (
+        generation_only.groupby(
+            ["plant_id_eia", "subplant_id", "report_date"], dropna=False
+        )["emissions_unit_id_epa"]
+        .count()
+        .reset_index()
+        .rename(columns={"emissions_unit_id_epa": "generation_only_units"})
+    )
+
+    return generation_only_units
 
 
 def count_total_units_in_subplant(year):

@@ -1606,6 +1606,67 @@ def check_for_outliers_in_cems_generation_fuel_and_co2_time_series(cems):
         )
 
 
+def check_for_cems_units_with_generation_but_no_fuel(
+    cems: pd.DataFrame,
+) -> pd.DataFrame:
+    """Warns about CEMS units that report gross generation but no fuel consumption for
+    an entire month.
+
+    A unit cannot generate electricity without burning fuel, so the fuel consumption
+    and emissions of these units are missing from CEMS. For example, Healy (6288) unit
+    2 and Sunnyside (50951) unit 1 leave heat input and emissions blank in every
+    operating hour. These unit-months are filled with EIA-923 data when their subplant
+    reports more fuel to EIA-923 (see
+    `data_cleaning.identify_partial_cems_subplants()`). Units that report no fuel
+    consumption for only some hours of a month (e.g. during start-up) are not flagged.
+
+    Args:
+        cems (pd.DataFrame): hourly unit-level CEMS data with "plant_id_eia",
+            "emissions_unit_id_epa", "report_date", "gross_generation_mwh" and
+            "fuel_consumed_mmbtu" columns.
+
+    Returns:
+        pd.DataFrame: the monthly gross generation and fuel consumption of each
+            flagged unit-month.
+    """
+    logger.info("Checking for CEMS units with generation but no fuel consumption...  ")
+    unit_month = (
+        cems.groupby(
+            ["plant_id_eia", "emissions_unit_id_epa", "report_date"], dropna=False
+        )[["gross_generation_mwh", "fuel_consumed_mmbtu"]]
+        .sum(min_count=1)
+        .reset_index()
+    )
+
+    # blank fuel consumption is also flagged, since the fuel is missing
+    generation_but_no_fuel = unit_month[
+        (unit_month["gross_generation_mwh"] > 0)
+        & ~(unit_month["fuel_consumed_mmbtu"] > 0)
+    ]
+
+    if len(generation_but_no_fuel) > 0:
+        logger.warning(
+            f"There are {len(generation_but_no_fuel)} unit-months in CEMS with gross "
+            "generation but no fuel consumption, which are missing fuel and emissions "
+            "data:"
+        )
+        logger.warning(
+            "\n"
+            + generation_but_no_fuel.groupby(
+                ["plant_id_eia", "emissions_unit_id_epa"], dropna=False
+            )
+            .agg(
+                months=("report_date", "count"),
+                gross_generation_mwh=("gross_generation_mwh", "sum"),
+            )
+            .to_string()
+        )
+    else:
+        logger.info("OK")
+
+    return generation_but_no_fuel
+
+
 # VALIDATION NOTEBOOK FUNCTIONS
 ########################################################################################
 
