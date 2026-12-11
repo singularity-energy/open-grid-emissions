@@ -1606,6 +1606,120 @@ def check_for_outliers_in_cems_generation_fuel_and_co2_time_series(cems):
         )
 
 
+def check_cems_fuel_matches_eia(
+    cems: pd.DataFrame,
+    eia923_allocated: pd.DataFrame,
+    min_ratio: float = 0.5,
+    min_missing_mmbtu: float = 100_000,
+) -> pd.DataFrame:
+    """Warns about subplants that use CEMS data but report much less fuel to CEMS than
+    to EIA-923 over the year, when the missing fuel is not reported to CEMS under
+    another subplant of the same plant.
+
+    Subplant-months are only labelled "partial_cems_subplant" (and filled with
+    EIA-923 data) when CEMS is missing a unit or a unit only reports generation (see
+    `data_cleaning.identify_partial_cems_subplants()`). This check catches other cases
+    where CEMS may be missing fuel, such as units that report zero heat input for most
+    of the year. These are not corrected, and need to be reviewed.
+
+    Annual totals are compared, rather than monthly totals, since EIA-923 allocates the
+    fuel of plants that report annually across months. Subplants are only flagged if
+    their plant also reports less than 95% of its EIA-923 fuel to CEMS, since a CEMS
+    unit can be mapped to a different subplant than the EIA-923 boiler it measures (e.g.
+    Hawthorn (2079) unit 9, which reports the fuel of the combined cycle's combustion
+    turbine, unit 6). Small differences between CEMS and EIA-923 fuel are common, so
+    only subplants with much less fuel in CEMS are flagged.
+
+    Args:
+        cems (pd.DataFrame): hourly unit-level CEMS data with "plant_id_eia",
+            "subplant_id", "report_date" and "fuel_consumed_mmbtu" columns.
+        eia923_allocated (pd.DataFrame): monthly generator-level EIA-923 data with
+            "plant_id_eia", "subplant_id", "report_date", "fuel_consumed_mmbtu" and
+            "hourly_data_source" columns.
+        min_ratio (float, optional): subplants whose annual CEMS fuel is less than this
+            fraction of the annual EIA-923 fuel are flagged. Defaults to 0.5.
+        min_missing_mmbtu (float, optional): only flag subplants where the difference
+            between EIA-923 and CEMS fuel is greater than this. Defaults to 100,000.
+
+    Returns:
+        pd.DataFrame: the annual CEMS and EIA-923 fuel of each flagged subplant, and of
+            its plant.
+    """
+    logger.info("Checking that CEMS fuel matches EIA-923 fuel...  ")
+    subplant_month_keys = ["plant_id_eia", "subplant_id", "report_date"]
+
+    # only compare the subplant-months that use CEMS data
+    eia_cems_months = eia923_allocated[eia923_allocated["hourly_data_source"] == "cems"]
+    eia_fuel = (
+        eia_cems_months.groupby(subplant_month_keys, dropna=False)[
+            "fuel_consumed_mmbtu"
+        ]
+        .sum(min_count=1)
+        .rename("fuel_consumed_mmbtu_eia")
+    )
+    cems_fuel = (
+        cems.groupby(subplant_month_keys, dropna=False)["fuel_consumed_mmbtu"]
+        .sum(min_count=1)
+        .rename("fuel_consumed_mmbtu_cems")
+    )
+    fuel = pd.concat([eia_fuel, cems_fuel], axis=1, join="inner").reset_index()
+
+    # compare the annual totals of each subplant and plant
+    # NOTE: missing values are intentionally treated as zero, since missing CEMS fuel is
+    # what this check looks for
+    fuel_columns = ["fuel_consumed_mmbtu_cems", "fuel_consumed_mmbtu_eia"]
+    subplant_fuel = (
+        fuel.groupby(["plant_id_eia", "subplant_id"], dropna=False)[fuel_columns]
+        .sum()
+        .reset_index()
+    )
+    plant_fuel = (
+        fuel.groupby("plant_id_eia", dropna=False)[fuel_columns]
+        .sum()
+        .add_prefix("plant_")
+        .reset_index()
+    )
+    subplant_fuel = subplant_fuel.merge(
+        plant_fuel, how="left", on="plant_id_eia", validate="m:1"
+    )
+
+    # flag subplants with much less fuel in CEMS than in EIA-923, whose plant is also
+    # missing fuel in CEMS (using the threshold for partial CEMS subplants)
+    missing_mmbtu = (
+        subplant_fuel["fuel_consumed_mmbtu_eia"]
+        - subplant_fuel["fuel_consumed_mmbtu_cems"]
+    )
+    subplant_missing_fuel = subplant_fuel["fuel_consumed_mmbtu_cems"] < (
+        min_ratio * subplant_fuel["fuel_consumed_mmbtu_eia"]
+    )
+    plant_missing_fuel = subplant_fuel["plant_fuel_consumed_mmbtu_cems"] < (
+        0.95 * subplant_fuel["plant_fuel_consumed_mmbtu_eia"]
+    )
+    flagged = subplant_fuel[
+        subplant_missing_fuel & plant_missing_fuel & (missing_mmbtu > min_missing_mmbtu)
+    ].copy()
+    flagged["cems_to_eia_ratio"] = (
+        flagged["fuel_consumed_mmbtu_cems"] / flagged["fuel_consumed_mmbtu_eia"]
+    )
+
+    if len(flagged) > 0:
+        logger.warning(
+            f"There are {len(flagged)} subplants that use CEMS data but report less "
+            f"than {min_ratio:.0%} of their EIA-923 fuel to CEMS, which suggests that "
+            "CEMS is missing fuel:"
+        )
+        logger.warning(
+            "\n"
+            + limit_error_output_df(
+                flagged.sort_values("fuel_consumed_mmbtu_eia", ascending=False)
+            ).to_string()
+        )
+    else:
+        logger.info("OK")
+
+    return flagged
+
+
 # VALIDATION NOTEBOOK FUNCTIONS
 ########################################################################################
 

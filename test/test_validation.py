@@ -1,6 +1,9 @@
+import numpy as np
 import pandas as pd
+import pytest
 
 from oge.validation import (
+    check_cems_fuel_matches_eia,
     check_for_capacity_factors_above_one,
     hourly_profile_source_metric,
 )
@@ -99,3 +102,53 @@ def test_check_for_capacity_factors_above_one(caplog):
     assert above_one["plant_id_eia"].tolist() == [1]
     assert "1 plants with a capacity factor greater than 1" in caplog.text
     assert "Testing Solar" in caplog.text
+
+
+def test_check_cems_fuel_matches_eia_flags_subplants_missing_cems_fuel():
+    """Subplants that use CEMS data but report much less fuel to CEMS than to EIA-923
+    over the year should be flagged, unless their plant's CEMS fuel matches EIA-923.
+
+    This catches CEMS units that report zero fuel for most of the year, which are not
+    filled with EIA-923 data. Plant 1 has:
+    - subplant 1: zero CEMS fuel in February and March, so it reports a third of its
+      EIA-923 fuel (flagged).
+    - subplant 2: CEMS matches EIA-923 (not flagged).
+    - subplant 3: missing 5% of its fuel, which is a common difference between CEMS
+      and EIA-923 (not flagged).
+    - subplant 4: no CEMS fuel, but already filled with EIA-923 data as a partial CEMS
+      subplant, so it is not compared (not flagged).
+
+    Plant 2 is like Hawthorn (2079): subplant 1 has no CEMS fuel, but its fuel is
+    reported to CEMS by a unit in subplant 2, so the plant totals match (not flagged).
+    """
+    jan, feb, mar = (pd.Timestamp(f"2025-0{month}-01") for month in [1, 2, 3])
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 1, 1, 1, 1, 2, 2],
+            "subplant_id": [1, 1, 1, 2, 3, 4, 1, 2],
+            "report_date": [jan, feb, mar, jan, jan, jan, jan, jan],
+            "fuel_consumed_mmbtu": [1e6, 0, 0, 2e6, 1e6, np.nan, 0, 3.2e6],
+        }
+    )
+    eia923_allocated = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 1, 1, 1, 1, 2, 2],
+            "subplant_id": [1, 1, 1, 2, 3, 4, 1, 2],
+            "report_date": [jan, feb, mar, jan, jan, jan, jan, jan],
+            "fuel_consumed_mmbtu": [1e6, 1e6, 1e6, 2e6, 1.05e6, 5e5, 2e6, 1.2e6],
+            "hourly_data_source": ["cems"] * 5
+            + ["partial_cems_subplant"]
+            + ["cems"] * 2,
+        }
+    )
+
+    flagged = check_cems_fuel_matches_eia(cems, eia923_allocated)
+
+    assert flagged[["plant_id_eia", "subplant_id"]].values.tolist() == [[1, 1]]
+    flagged = flagged.iloc[0]
+    assert flagged["fuel_consumed_mmbtu_cems"] == 1e6
+    assert flagged["fuel_consumed_mmbtu_eia"] == 3e6
+    assert flagged["cems_to_eia_ratio"] == pytest.approx(1 / 3)
+    # plant totals only include the subplant-months that use CEMS data
+    assert flagged["plant_fuel_consumed_mmbtu_cems"] == 4e6
+    assert flagged["plant_fuel_consumed_mmbtu_eia"] == 6.05e6

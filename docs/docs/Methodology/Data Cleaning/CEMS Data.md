@@ -53,4 +53,5 @@ While cleaning the CEMS data, we run several validation checks to ensure that th
  - Check that all records have been assigned a `subplant_id`
  - Check that adjusted emissions values are less than or equal to total emissions values
  - Check that there are no duplicate timestamps for each subplant
+ - Check that the annual fuel consumption that subplants report to CEMS is not much less than they report to EIA-923 (less than 50%, and more than 100,000 mmbtu less). This flags CEMS units that report zero fuel consumption for most of the year, or that are missing fuel for other reasons, which are not filled with EIA-923 data and need to be reviewed. Annual totals are compared because EIA-923 allocates the fuel consumption of plants that report annually across months. A subplant is only flagged if its plant also reports less than 95% of its EIA-923 fuel consumption to CEMS, since a CEMS unit can report fuel consumption that EIA-923 reports under a boiler in a different subplant (e.g. Hawthorn (2079) unit 9, which reports the fuel consumption of the combined cycle's combustion turbine, unit 6).
 
