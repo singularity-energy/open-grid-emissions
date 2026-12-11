@@ -11,6 +11,22 @@ the tables by hand. Each crosswalk has a `source` column that records where a ro
 from: `egrid2023` for rows from EPA's files, and `oge` for rows added by OGE.
 `egrid_nerc_subregions.csv` lists the subregion names and has no `source` column.
 
+## Corrections to EPA's rows
+
+These rows keep `source` = `egrid2023`:
+
+- `xwalk_subregion_transmission.csv`: the BA code `PS` (transmission owner 15466) is
+  corrected to `PSCO`, and `IS` (transmission owner 59497) to `ISNE`.
+- `xwalk_subregion_utility.csv`: the NERC region and BA code are swapped back in the
+  two rows for utilities 6924 and 17698, which had NERC region `SWPP` and BA code
+  `MRO`. EIA-860 reports these utilities' plants in NERC region MRO and BA SWPP.
+
+The files also contain exact duplicate rows, and one utility key
+(`SERC, NA, -9999, 6529`) that maps to both SRMV and SPSO. These are left as they are:
+OGE drops duplicates and conflicting keys when it loads the files, as EPA does.
+
+## Files
+
 | File | Key | Description |
 |---|---|---|
 | `egrid_nerc_subregions.csv` | `SUBRGN` | eGRID subregion codes and names. |
