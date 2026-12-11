@@ -37,6 +37,8 @@ Missing CO2 data is filled using the first of the following that is available:
 
 Hourly CH4 and N2O emissions are then calculated based on hourly fuel consumption and fuel type (see [here](../Emissions%20Calculations/GHG%20Emissions.md) for more details)
 
+CO2 is only imputed for hours with positive fuel consumption. Some units report gross generation to CEMS but no fuel consumption or emissions for an entire month. The fuel consumption and emissions of these units are taken from EIA-923 instead, and shaped using the CEMS gross generation profile (see [Scaling Partial CEMS Subplant Data](../Assigning%20Hourly%20Profiles%20to%20Monthly%20Data/Scaling%20Partial%20CEMS%20Subplant%20Data.md)).
+
 ## Additional adjustments
 
 Biomass adjusted emissions are calculating using the methodology described [here](../Emissions%20Calculations/Adjusting%20Emissions%20for%20Biomass.md).
