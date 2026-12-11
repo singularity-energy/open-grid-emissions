@@ -1708,3 +1708,57 @@ def test_remove_hg_in_non_cems_plant_months():
     )
 
     np.testing.assert_allclose(result["hg_mass_lb"], [np.nan, np.nan, 0.2, 0.3])
+
+
+def test_shape_partial_cems_subplants_uses_generation_profile_without_cems_fuel():
+    """EIA-923 fuel and emissions for a subplant with CEMS generation but no CEMS fuel
+    should follow the CEMS gross generation profile and add up to the EIA-923 totals.
+
+    This is the case for units that only report generation to CEMS (e.g. Healy 2).
+    Without a fuel profile, a flat profile would spread fuel and emissions evenly over
+    every hour, including hours when the unit was not generating.
+
+    Subplant 1 only reports generation to CEMS, in 2 of 4 hours. Subplant 2 reports
+    complete CEMS data and should be left in the CEMS data.
+    """
+    hours = pd.date_range("2025-01-01", periods=4, freq="h", tz="UTC")
+    jan = pd.Timestamp("2025-01-01")
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1] * 4 + [2] * 4,
+            "report_date": jan,
+            "datetime_utc": list(hours) * 2,
+            "gross_generation_mwh": [0, 30, 10, 0, 5, 5, 5, 5],
+            "fuel_consumed_mmbtu": [0, 0, 0, 0, 50, 50, 50, 50],
+            "hg_mass_lb": np.nan,
+        }
+    )
+    eia_monthly = {column: 0.0 for column in impute_hourly_profiles.DATA_COLUMNS}
+    eia_monthly.update(
+        {"net_generation_mwh": 36.0, "fuel_consumed_mmbtu": 400.0, "co2_mass_lb": 8e4}
+    )
+    eia923_allocated = pd.DataFrame(
+        [
+            {
+                "plant_id_eia": 1,
+                "subplant_id": 1,
+                "report_date": jan,
+                "hourly_data_source": "partial_cems_subplant",
+                **eia_monthly,
+            }
+        ]
+    )
+
+    remaining_cems, shaped = impute_hourly_profiles.shape_partial_cems_subplants(
+        cems, eia923_allocated, 2025
+    )
+
+    # subplant 2 stays in the CEMS data, subplant 1 is replaced by shaped EIA data
+    assert remaining_cems["subplant_id"].unique().tolist() == [2]
+    assert shaped["subplant_id"].unique().tolist() == [1]
+    # fuel and emissions follow the generation profile (0, 75%, 25%, 0)
+    np.testing.assert_allclose(shaped["fuel_consumed_mmbtu"], [0, 300, 100, 0])
+    np.testing.assert_allclose(shaped["co2_mass_lb"], [0, 6e4, 2e4, 0])
+    # net generation follows the gross generation profile, as before
+    np.testing.assert_allclose(shaped["net_generation_mwh"], [0, 27, 9, 0])

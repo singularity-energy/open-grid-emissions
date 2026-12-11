@@ -279,6 +279,8 @@ def main(args):
     eia923_allocated = data_cleaning.identify_hourly_data_source(
         eia923_allocated, cems, year
     )
+    # flag subplants that may be missing fuel in CEMS but still use CEMS data
+    validation.check_cems_fuel_matches_eia(cems, eia923_allocated)
     # Export data cleaned by above for later validation, visualization, analysis
     output_data.output_intermediate_data(
         eia923_allocated.drop(columns=["plant_primary_fuel", "subplant_primary_fuel"]),

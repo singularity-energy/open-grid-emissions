@@ -2513,7 +2513,7 @@ def identify_hourly_data_source(eia923_allocated, cems, year):
     return all_data
 
 
-def identify_partial_cems_subplants(year, cems, eia923_allocated):
+def identify_partial_cems_subplants(year, cems, eia923_allocated) -> pd.DataFrame:
     """Identifies subplants for which data for only some units is reported in CEMS.
 
     If the number of unique emissions_unit_id_epa reported in cems for a subplant is less than the
@@ -2521,23 +2521,56 @@ def identify_partial_cems_subplants(year, cems, eia923_allocated):
     amount of fuel reported for that subplant in CEMS is less than 95% of the fuel
     reported for that subplant in EIA, then we mark the subplant-month as "partial cems"
 
+    A subplant-month is also marked as "partial cems" if at least one of its units only
+    reports generation to CEMS (see `identify_generation_only_cems_units`) and the
+    fuel reported in CEMS is less than 95% of the fuel reported in EIA. The fuel and
+    emissions of these units are missing from CEMS, so the EIA data is used instead,
+    shaped using the CEMS data. This is only done if the fuel is also missing from the
+    plant in CEMS (see `check_plant_fuel_missing_from_cems`), since it may be reported
+    by a unit mapped to another subplant.
+
     This means that we will only use the cems data for this subplant month to shape the
     EIA data.
+
+    Args:
+        year (int): a four-digit year.
+        cems (pd.DataFrame): hourly unit-level CEMS data.
+        eia923_allocated (pd.DataFrame): monthly generator-level EIA-923 data.
+
+    Returns:
+        pd.DataFrame: the `hourly_data_source` ("cems" or "partial_cems_subplant") of
+            each subplant-month in CEMS.
     """
     units_in_subplant = count_total_units_in_subplant(year)
 
     # aggregate cems data to plant-unit-month
+    # NOTE: missing values are intentionally treated as zero here, since units with
+    # missing fuel are identified separately below
     cems_unit_month_agg = (
         cems.groupby(
             ["plant_id_eia", "subplant_id", "emissions_unit_id_epa", "report_date"],
             dropna=False,
-        )[["fuel_consumed_mmbtu"]]
+        )[["fuel_consumed_mmbtu", "gross_generation_mwh"]]
         .sum()
         .reset_index()
     )
 
     # create a dataframe that counts the number of units reported in CEMS in each subplant-month
     cems_units_reported = count_reported_units_in_subplant(cems_unit_month_agg)
+
+    # count the units in each subplant-month that report generation but no fuel, since
+    # their fuel and emissions are missing from CEMS
+    generation_only_units = identify_generation_only_cems_units(cems_unit_month_agg)
+    cems_units_reported = cems_units_reported.merge(
+        generation_only_units,
+        how="left",
+        on=["plant_id_eia", "subplant_id", "report_date"],
+        validate="1:1",
+    )
+    # subplant-months without generation-only units are known to have zero of them
+    cems_units_reported["generation_only_units"] = cems_units_reported[
+        "generation_only_units"
+    ].fillna(0)
 
     # merge in the total number of units that exist in each subplant
     # this will allow us to compare where a subplant-month is missing data from one or more units
@@ -2566,27 +2599,176 @@ def identify_partial_cems_subplants(year, cems, eia923_allocated):
     )
 
     # identify which subplant-months have complete or partial cems data
-    # we identify this as subplant months where the number of CEMS reported units is
-    # less than the total number of units in that subplant, AND the total, non-zero fuel
-    # reported in CEMS is less than 95% of the non-zero fuel reported in EIA
+    # we identify this as subplant months where the total fuel reported in CEMS is less
+    # than 95% of the non-zero fuel reported in EIA, AND either the number of CEMS
+    # reported units is less than the total number of units in that subplant (with
+    # non-zero fuel reported in CEMS), or at least one unit only reported generation.
+    # Subplants with generation-only units can have zero fuel in CEMS, for example if
+    # the subplant is made of a single unit
+    missing_units = (
+        cems_units_reported["reported_units_in_subplant"]
+        < cems_units_reported["units_in_subplant"]
+    ) & (cems_units_reported["fuel_consumed_mmbtu_cems"] > 0)
+    has_generation_only_units = cems_units_reported["generation_only_units"] > 0
+    cems_less_than_eia = (
+        cems_units_reported["fuel_consumed_mmbtu_cems"]
+        < (cems_units_reported["fuel_consumed_mmbtu_eia"] * 0.95)
+    ) & (cems_units_reported["fuel_consumed_mmbtu_eia"] > 0)
+
+    # only use EIA data for generation-only units if their fuel is also missing from
+    # CEMS at the plant level. A CEMS unit can be mapped to a different subplant than
+    # the EIA-923 boiler it measures (e.g. Hawthorn (2079) unit 9), so the fuel of a
+    # generation-only unit may already be reported in CEMS under another subplant
+    generation_only_missing_fuel = has_generation_only_units & cems_less_than_eia
+    plant_missing_fuel = check_plant_fuel_missing_from_cems(
+        cems_units_reported, generation_only_missing_fuel
+    )
+    use_eia_for_generation_only = generation_only_missing_fuel & plant_missing_fuel
     cems_status = cems_units_reported.assign(
-        hourly_data_source=lambda x: np.where(
-            (
-                (x.reported_units_in_subplant < x.units_in_subplant)
-                & (x.fuel_consumed_mmbtu_cems < (x.fuel_consumed_mmbtu_eia * 0.95))
-                & (x.fuel_consumed_mmbtu_cems > 0)
-                & (x.fuel_consumed_mmbtu_eia > 0)
-            ),
+        hourly_data_source=np.where(
+            (missing_units & cems_less_than_eia) | use_eia_for_generation_only,
             "partial_cems_subplant",
             "cems",
         )
     )
+    reported_at_plant = cems_status[generation_only_missing_fuel & ~plant_missing_fuel]
+    if len(reported_at_plant) > 0:
+        logger.info(
+            f"Using CEMS data for {len(reported_at_plant)} subplant-months with units "
+            "that report generation but no fuel to CEMS, since their plant already "
+            "reports its EIA-923 fuel to CEMS:\n"
+            + reported_at_plant[
+                [
+                    "plant_id_eia",
+                    "subplant_id",
+                    "report_date",
+                    "fuel_consumed_mmbtu_cems",
+                    "fuel_consumed_mmbtu_eia",
+                ]
+            ].to_string()
+        )
+    generation_only_subplants = cems_status[use_eia_for_generation_only]
+    if len(generation_only_subplants) > 0:
+        logger.info(
+            f"Using EIA-923 data for {len(generation_only_subplants)} subplant-months "
+            "with units that report generation but no fuel to CEMS "
+            f"({generation_only_subplants['fuel_consumed_mmbtu_eia'].sum():,.0f} "
+            "mmbtu in EIA-923):\n"
+            + generation_only_subplants.groupby(
+                ["plant_id_eia", "subplant_id"], dropna=False
+            )[["fuel_consumed_mmbtu_cems", "fuel_consumed_mmbtu_eia"]]
+            .sum(min_count=1)
+            .to_string()
+        )
 
     cems_status = cems_status[
         ["plant_id_eia", "subplant_id", "report_date", "hourly_data_source"]
     ]
 
     return cems_status
+
+
+def identify_generation_only_cems_units(cems_unit_month: pd.DataFrame) -> pd.DataFrame:
+    """Counts the units in each subplant-month that report positive gross generation
+    but no fuel consumption to CEMS.
+
+    Some units only report gross generation to CEMS and leave heat input and emissions
+    blank (or zero) in every operating hour of the month, even though they burn fuel
+    (e.g. Healy unit 2 and Sunnyside unit 1). Since a unit cannot generate without
+    burning fuel, the fuel and emissions of these units are missing from CEMS, rather
+    than zero. Units with blank or zero fuel for only some hours of the month (e.g.
+    during start-up) are not identified, since their monthly fuel is positive.
+
+    Args:
+        cems_unit_month (pd.DataFrame): monthly unit-level CEMS data with
+            "plant_id_eia", "subplant_id", "emissions_unit_id_epa", "report_date",
+            "fuel_consumed_mmbtu" and "gross_generation_mwh" columns, where missing
+            values have been summed as zero.
+
+    Returns:
+        pd.DataFrame: the number of generation-only units ("generation_only_units") in
+            each subplant-month that has at least one.
+    """
+    generation_only = cems_unit_month[
+        (cems_unit_month["fuel_consumed_mmbtu"] == 0)
+        & (cems_unit_month["gross_generation_mwh"] > 0)
+    ]
+    generation_only_units = (
+        generation_only.groupby(
+            ["plant_id_eia", "subplant_id", "report_date"], dropna=False
+        )["emissions_unit_id_epa"]
+        .count()
+        .reset_index()
+        .rename(columns={"emissions_unit_id_epa": "generation_only_units"})
+    )
+
+    return generation_only_units
+
+
+def check_plant_fuel_missing_from_cems(
+    cems_subplant_month: pd.DataFrame,
+    use_eia: pd.Series,
+    max_ratio: float = 1.05,
+) -> pd.Series:
+    """Checks that using EIA-923 data instead of CEMS data for some subplant-months
+    would not count fuel that is already reported to CEMS under another subplant.
+
+    A CEMS unit can be mapped to a different subplant than the EIA-923 boiler it
+    measures. For example, at Hawthorn (2079), CEMS unit 9 reports the fuel of the
+    combined cycle's combustion turbine (unit 6), which only reports generation. Using
+    EIA-923 data for unit 6's subplant would then count this fuel twice.
+
+    For each plant-month, the CEMS fuel of all subplants reported in CEMS, plus the
+    fuel that would be added by using EIA-923 data, is compared to the EIA-923 fuel of
+    these subplants. EIA-923 data is only used if this total is not more than
+    `max_ratio` times the EIA-923 fuel. The subplant-months of a plant-month are
+    checked together, so that the fuel added at several subplants cannot exceed the
+    fuel missing from the plant.
+
+    Args:
+        cems_subplant_month (pd.DataFrame): monthly subplant-level data with
+            "plant_id_eia", "report_date", "fuel_consumed_mmbtu_cems" and
+            "fuel_consumed_mmbtu_eia" columns, for every subplant-month reported in
+            CEMS.
+        use_eia (pd.Series): boolean series, aligned with `cems_subplant_month`, that
+            is True for the subplant-months that would use EIA-923 data.
+        max_ratio (float, optional): the maximum ratio between the plant fuel after
+            using EIA-923 data and the plant fuel in EIA-923. Defaults to 1.05, which
+            allows for the small differences between CEMS and EIA-923 fuel.
+
+    Returns:
+        pd.Series: boolean series, aligned with `cems_subplant_month`, that is True
+            where the fuel added by using EIA-923 data is missing from the plant in CEMS.
+    """
+    plant_month_keys = ["plant_id_eia", "report_date"]
+    fuel = cems_subplant_month.copy()[
+        plant_month_keys + ["fuel_consumed_mmbtu_cems", "fuel_consumed_mmbtu_eia"]
+    ]
+
+    # the fuel that would be added to each subplant-month by using EIA-923 data
+    fuel["added_fuel_mmbtu"] = (
+        fuel["fuel_consumed_mmbtu_eia"] - fuel["fuel_consumed_mmbtu_cems"]
+    ).where(use_eia, 0)
+
+    # compare the plant-month totals of the subplants reported in CEMS
+    plant_fuel = (
+        fuel.groupby(plant_month_keys, dropna=False)[
+            ["fuel_consumed_mmbtu_cems", "fuel_consumed_mmbtu_eia", "added_fuel_mmbtu"]
+        ]
+        .sum(min_count=1)
+        .add_prefix("plant_")
+        .reset_index()
+    )
+    fuel = fuel.merge(plant_fuel, how="left", on=plant_month_keys, validate="m:1")
+    plant_fuel_with_eia = (
+        fuel["plant_fuel_consumed_mmbtu_cems"] + fuel["plant_added_fuel_mmbtu"]
+    )
+    plant_missing_fuel = plant_fuel_with_eia <= (
+        max_ratio * fuel["plant_fuel_consumed_mmbtu_eia"]
+    )
+
+    # a left merge keeps the row order, so the result can be aligned with the input
+    return pd.Series(plant_missing_fuel.to_numpy(), index=cems_subplant_month.index)
 
 
 def count_total_units_in_subplant(year):

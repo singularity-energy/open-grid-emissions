@@ -37,6 +37,8 @@ Missing CO2 data is filled using the first of the following that is available:
 
 Hourly CH4 and N2O emissions are then calculated based on hourly fuel consumption and fuel type (see [here](../Emissions%20Calculations/GHG%20Emissions.md) for more details)
 
+CO2 is only imputed for hours with positive fuel consumption. Some units report gross generation to CEMS but no fuel consumption or emissions for an entire month. The fuel consumption and emissions of these units are taken from EIA-923 instead, and shaped using the CEMS gross generation profile (see [Scaling Partial CEMS Subplant Data](../Assigning%20Hourly%20Profiles%20to%20Monthly%20Data/Scaling%20Partial%20CEMS%20Subplant%20Data.md)).
+
 ## Additional adjustments
 
 Biomass adjusted emissions are calculating using the methodology described [here](../Emissions%20Calculations/Adjusting%20Emissions%20for%20Biomass.md).
@@ -51,4 +53,5 @@ While cleaning the CEMS data, we run several validation checks to ensure that th
  - Check that all records have been assigned a `subplant_id`
  - Check that adjusted emissions values are less than or equal to total emissions values
  - Check that there are no duplicate timestamps for each subplant
+ - Check that the annual fuel consumption that subplants report to CEMS is not much less than they report to EIA-923 (less than 50%, and more than 100,000 mmbtu less). This flags CEMS units that report zero fuel consumption for most of the year, or that are missing fuel for other reasons, which are not filled with EIA-923 data and need to be reviewed. Annual totals are compared because EIA-923 allocates the fuel consumption of plants that report annually across months. A subplant is only flagged if its plant also reports less than 95% of its EIA-923 fuel consumption to CEMS, since a CEMS unit can report fuel consumption that EIA-923 reports under a boiler in a different subplant (e.g. Hawthorn (2079) unit 9, which reports the fuel consumption of the combined cycle's combustion turbine, unit 6). The plant's CEMS fuel consumption includes subplants that report to CEMS but have no EIA-923 data, but not partial CEMS subplants, which are replaced by EIA-923 data.
 

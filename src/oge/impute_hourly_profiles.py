@@ -2761,6 +2761,27 @@ def shape_partial_cems_subplants(cems, eia923_allocated, year):
                         cems_column,
                         scaling_factor,
                     )
+                # if the eia data is positive and the cems fuel is zero, but there is
+                # cems generation, use the generation data to shape it. This happens
+                # when units only report generation to CEMS
+                elif (
+                    (row[eia_column] > 0)
+                    & (row[cems_total_column] == 0)
+                    & (row["fuel_consumed_mmbtu_cems"] == 0)
+                    & (row["gross_generation_mwh"] > 0)
+                ):
+                    cems_column = "gross_generation_mwh"
+                    scaling_factor = row[eia_column] / row["gross_generation_mwh"]
+                    partial_cems_shaped = scale_data(
+                        partial_cems_shaped,
+                        partial_cems_data,
+                        report_date,
+                        plant_id,
+                        subplant_id,
+                        eia_column,
+                        cems_column,
+                        scaling_factor,
+                    )
                 # if the eia data is positive but all cems data is zero, assign a flat profile
                 elif (
                     (row[eia_column] > 0)
