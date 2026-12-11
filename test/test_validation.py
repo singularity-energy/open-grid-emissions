@@ -152,3 +152,47 @@ def test_check_cems_fuel_matches_eia_flags_subplants_missing_cems_fuel():
     # plant totals only include the subplant-months that use CEMS data
     assert flagged["plant_fuel_consumed_mmbtu_cems"] == 4e6
     assert flagged["plant_fuel_consumed_mmbtu_eia"] == 6.05e6
+
+
+def test_check_cems_fuel_matches_eia_includes_cems_only_subplants_in_plant_fuel():
+    """A subplant should not be flagged when its missing fuel is reported to CEMS by a
+    subplant that has no EIA-923 data, since the plant's CEMS and EIA-923 fuel match.
+
+    The plant's CEMS fuel must include subplant-months that are only in CEMS, but not
+    subplant-months replaced by EIA-923 data. Plant 1 has:
+    - subplant 1: 2M MMBtu in EIA-923, but only 0.1M in CEMS.
+    - subplant 2: 1.9M MMBtu in CEMS, without EIA-923 data, so the plant totals match
+      (subplant 1 is not flagged).
+
+    Plant 2 has the same subplants 1 and 2, plus subplant 3, a partial CEMS subplant
+    with 1.9M MMBtu in CEMS that is replaced by EIA-923 data. Subplant 2 has no CEMS
+    fuel, so plant 2 is missing fuel in CEMS (subplant 1 is flagged), and the CEMS fuel
+    of subplant 3 must not hide it.
+    """
+    jan = pd.Timestamp("2025-01-01")
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 2, 2, 2],
+            "subplant_id": [1, 2, 1, 2, 3],
+            "report_date": jan,
+            "fuel_consumed_mmbtu": [1e5, 1.9e6, 1e5, 0, 1.9e6],
+        }
+    )
+    eia923_allocated = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 2, 2],
+            "subplant_id": [1, 1, 3],
+            "report_date": jan,
+            "fuel_consumed_mmbtu": [2e6, 2e6, 1.9e6],
+            "hourly_data_source": ["cems", "cems", "partial_cems_subplant"],
+        }
+    )
+
+    flagged = check_cems_fuel_matches_eia(cems, eia923_allocated)
+
+    # only plant 2 is missing fuel in CEMS
+    assert flagged[["plant_id_eia", "subplant_id"]].values.tolist() == [[2, 1]]
+    flagged = flagged.iloc[0]
+    # the CEMS-only subplant 2 is included, and the partial CEMS subplant 3 is not
+    assert flagged["plant_fuel_consumed_mmbtu_cems"] == 1e5
+    assert flagged["plant_fuel_consumed_mmbtu_eia"] == 2e6

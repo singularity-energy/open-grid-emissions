@@ -1627,8 +1627,10 @@ def check_cems_fuel_matches_eia(
     their plant also reports less than 95% of its EIA-923 fuel to CEMS, since a CEMS
     unit can be mapped to a different subplant than the EIA-923 boiler it measures (e.g.
     Hawthorn (2079) unit 9, which reports the fuel of the combined cycle's combustion
-    turbine, unit 6). Small differences between CEMS and EIA-923 fuel are common, so
-    only subplants with much less fuel in CEMS are flagged.
+    turbine, unit 6). The plant's CEMS fuel includes subplant-months that are only in
+    CEMS (without EIA-923 data), but not those replaced by EIA-923 data. Small
+    differences between CEMS and EIA-923 fuel are common, so only subplants with much
+    less fuel in CEMS are flagged.
 
     Args:
         cems (pd.DataFrame): hourly unit-level CEMS data with "plant_id_eia",
@@ -1648,28 +1650,43 @@ def check_cems_fuel_matches_eia(
     logger.info("Checking that CEMS fuel matches EIA-923 fuel...  ")
     subplant_month_keys = ["plant_id_eia", "subplant_id", "report_date"]
 
-    # only compare the subplant-months that use CEMS data
-    eia_cems_months = eia923_allocated[eia923_allocated["hourly_data_source"] == "cems"]
-    eia_fuel = (
-        eia_cems_months.groupby(subplant_month_keys, dropna=False)[
-            "fuel_consumed_mmbtu"
-        ]
-        .sum(min_count=1)
-        .rename("fuel_consumed_mmbtu_eia")
-    )
+    # aggregate the fuel of each subplant-month in CEMS and EIA-923
     cems_fuel = (
         cems.groupby(subplant_month_keys, dropna=False)["fuel_consumed_mmbtu"]
         .sum(min_count=1)
-        .rename("fuel_consumed_mmbtu_cems")
+        .reset_index()
+        .rename(columns={"fuel_consumed_mmbtu": "fuel_consumed_mmbtu_cems"})
     )
-    fuel = pd.concat([eia_fuel, cems_fuel], axis=1, join="inner").reset_index()
+    # the hourly data source is the same for every generator of a subplant-month
+    eia_fuel = (
+        eia923_allocated.groupby(subplant_month_keys, dropna=False)
+        .agg(
+            fuel_consumed_mmbtu_eia=(
+                "fuel_consumed_mmbtu",
+                lambda x: x.sum(min_count=1),
+            ),
+            hourly_data_source=("hourly_data_source", "first"),
+        )
+        .reset_index()
+    )
+    fuel = cems_fuel.merge(
+        eia_fuel, how="outer", on=subplant_month_keys, indicator=True, validate="1:1"
+    )
 
-    # compare the annual totals of each subplant and plant
+    # only keep the CEMS subplant-months that use CEMS data, including those without
+    # EIA-923 data, since the plant uses their CEMS fuel. Subplant-months replaced by
+    # EIA-923 data (partial CEMS subplants) are removed
+    matched = (fuel["_merge"] == "both") & (fuel["hourly_data_source"] == "cems")
+    cems_only = fuel["_merge"] == "left_only"
+    fuel = fuel.assign(matched=matched)[matched | cems_only]
+
+    # compare the annual totals of each subplant with EIA-923 data, and of each plant
     # NOTE: missing values are intentionally treated as zero, since missing CEMS fuel is
     # what this check looks for
     fuel_columns = ["fuel_consumed_mmbtu_cems", "fuel_consumed_mmbtu_eia"]
     subplant_fuel = (
-        fuel.groupby(["plant_id_eia", "subplant_id"], dropna=False)[fuel_columns]
+        fuel[fuel["matched"]]
+        .groupby(["plant_id_eia", "subplant_id"], dropna=False)[fuel_columns]
         .sum()
         .reset_index()
     )
