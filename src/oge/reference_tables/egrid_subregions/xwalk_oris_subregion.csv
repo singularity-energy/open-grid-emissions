@@ -1,41 +1,41 @@
-PSTATABB,PNAME,ORISPL,SUBRGN,source
-MO,Outlaw Wind Project LLC,63574,MROW,egrid2023
-CA,New Melones,6158,CAMX,egrid2023
-NY,Huntley Power,2549,NYUP,egrid2023
-NY,"Niagara Generation, LLC",50202,NYUP,egrid2023
-OH,Beverly L&D Hydroelectric Project,62403,RFCW,egrid2023
-OH,Devola L&D Hydroelectric Project,62435,RFCW,egrid2023
-OH,Lowell L&D Hydroelectric Project,62429,RFCW,egrid2023
-OH,Malta L&D Hydroelectric Project,62428,RFCW,egrid2023
-OH,Philo L&D Hydroelectric Project,62427,RFCW,egrid2023
-OH,Rokeby L&D Hydroelectric Project,62426,RFCW,egrid2023
-PA,Grays Landing L&D Hydroelectric Project,62388,RFCW,egrid2023
-PA,Maxwell L&D Hydroelectric Project,62385,RFCW,egrid2023
-PA,Monongahela L&D4 Hydroelectric Project,62404,RFCW,egrid2023
-PA,Point Marion L&D Hydroelectric Project,62384,RFCW,egrid2023
-WV,Morgantown L&D Hydroelectric Project,62387,RFCW,egrid2023
-WV,Opekiska L&D Hydroelectric Project,62386,RFCW,egrid2023
-KY,KY No. 11 L&D Hydroelectric Project,62390,SRTV,egrid2023
-NC,Roanoke Valley Energy Facility I,54035,SRVC,egrid2023
-NC,Roanoke Valley Energy Facility II,54755,SRVC,egrid2023
-VA,Virginia Renewable Power-Portsmouth LLC,10071,SRVC,egrid2023
-MD,Luke Paper Company,50282,RFCW,egrid2023
-NC,"Edgecombe Genco, LLC",10384,SRVC,egrid2023
-NY,"Cayuga Operating Company, LLC",2535,NYUP,egrid2023
-PA,Philadelphia Refinery,52106,RFCE,egrid2023
-SD,Prevailing Wind Park,62247,MROW,egrid2023
-TX,Great Prairie  Wind,64665,SPSO,egrid2023
-TX,Great Prairie Wind 2,64666,SPSO,egrid2023
-TX,Great Prairie Wind 3,64667,SPSO,egrid2023
-VA,Wythe County Solar,64448,RFCW,egrid2023
-OK,Rush Springs Energy Storage (BA),63458,SPSO,egrid2023
-OH,Eastlake,2837,RFCW,egrid2023
-NY,Somerset Operating Company  (Kintigh),6082,NYUP,egrid2023
-MD,Cove Point LNG Terminal,59073,RFCE,egrid2023
-IN,Honey Creek Solar,65821,RFCW,egrid2023
-OH,Eastlake,2837,RFCW,egrid2023
-NY,Somerset Operating Company  (Kintigh),6082,NYUP,egrid2023
-MD,Cove Point LNG Terminal,59073,RFCE,egrid2023
-IN,Honey Creek Solar,65821,RFCW,egrid2023
-MI,"Graphic Packaging International, Inc.",10698,RFCM,egrid2023
-CO,"Cortez Solar 1, LLC",66095,RMPA,egrid2023
+plant_id_eia,plant_name_eia,state,egrid_subregion,source
+63574,Outlaw Wind Project LLC,MO,MROW,egrid2023
+6158,New Melones,CA,CAMX,egrid2023
+2549,Huntley Power,NY,NYUP,egrid2023
+50202,"Niagara Generation, LLC",NY,NYUP,egrid2023
+62403,Beverly L&D Hydroelectric Project,OH,RFCW,egrid2023
+62435,Devola L&D Hydroelectric Project,OH,RFCW,egrid2023
+62429,Lowell L&D Hydroelectric Project,OH,RFCW,egrid2023
+62428,Malta L&D Hydroelectric Project,OH,RFCW,egrid2023
+62427,Philo L&D Hydroelectric Project,OH,RFCW,egrid2023
+62426,Rokeby L&D Hydroelectric Project,OH,RFCW,egrid2023
+62388,Grays Landing L&D Hydroelectric Project,PA,RFCW,egrid2023
+62385,Maxwell L&D Hydroelectric Project,PA,RFCW,egrid2023
+62404,Monongahela L&D4 Hydroelectric Project,PA,RFCW,egrid2023
+62384,Point Marion L&D Hydroelectric Project,PA,RFCW,egrid2023
+62387,Morgantown L&D Hydroelectric Project,WV,RFCW,egrid2023
+62386,Opekiska L&D Hydroelectric Project,WV,RFCW,egrid2023
+62390,KY No. 11 L&D Hydroelectric Project,KY,SRTV,egrid2023
+54035,Roanoke Valley Energy Facility I,NC,SRVC,egrid2023
+54755,Roanoke Valley Energy Facility II,NC,SRVC,egrid2023
+10071,Virginia Renewable Power-Portsmouth LLC,VA,SRVC,egrid2023
+50282,Luke Paper Company,MD,RFCW,egrid2023
+10384,"Edgecombe Genco, LLC",NC,SRVC,egrid2023
+2535,"Cayuga Operating Company, LLC",NY,NYUP,egrid2023
+52106,Philadelphia Refinery,PA,RFCE,egrid2023
+62247,Prevailing Wind Park,SD,MROW,egrid2023
+64665,Great Prairie  Wind,TX,SPSO,egrid2023
+64666,Great Prairie Wind 2,TX,SPSO,egrid2023
+64667,Great Prairie Wind 3,TX,SPSO,egrid2023
+64448,Wythe County Solar,VA,RFCW,egrid2023
+63458,Rush Springs Energy Storage (BA),OK,SPSO,egrid2023
+2837,Eastlake,OH,RFCW,egrid2023
+6082,Somerset Operating Company  (Kintigh),NY,NYUP,egrid2023
+59073,Cove Point LNG Terminal,MD,RFCE,egrid2023
+65821,Honey Creek Solar,IN,RFCW,egrid2023
+2837,Eastlake,OH,RFCW,egrid2023
+6082,Somerset Operating Company  (Kintigh),NY,NYUP,egrid2023
+59073,Cove Point LNG Terminal,MD,RFCE,egrid2023
+65821,Honey Creek Solar,IN,RFCW,egrid2023
+10698,"Graphic Packaging International, Inc.",MI,RFCM,egrid2023
+66095,"Cortez Solar 1, LLC",CO,RMPA,egrid2023

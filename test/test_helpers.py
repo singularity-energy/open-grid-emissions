@@ -439,6 +439,142 @@ def test_utility_interconnection_is_consistent():
     assert (alaska.groupby("utility_name_eia")["interconnection"].nunique() == 1).all()
 
 
+def test_add_plant_egrid_subregion(monkeypatch):
+    """Each step of the subregion assignment should give the subregion eGRID uses.
+
+    The test data has one plant for each step, using keys that are in the real
+    crosswalks, so a typo or a change in step order shows up as a wrong subregion. It
+    also covers:
+    - a Maui plant whose transmission owner maps to HIOA and whose transmission owner
+      and utility map to HIMS, which must be HIOA, since the technical guide applies
+      the transmission owner crosswalk before the utility crosswalk;
+    - an Alaska plant with OGE's AKMS code, which the crosswalks list under BA "NA";
+    - a plant-level assignment that replaces the subregion of the plant's BA;
+    - a transmission owner that is not in any crosswalk, which must stay blank.
+    """
+    # plant ID, state, BA, NERC region, transmission owner ID, utility ID
+    rows = [
+        (1, "TX", "ERCO", "TRE", pd.NA, 1),
+        (2, "PR", "PRMS", "PR", pd.NA, 1),
+        (3, "OR", "BPAT", "WECC", pd.NA, 1),
+        (4, "MN", "MISO", "MRO", 295, 1),
+        (5, "HI", "HECO", "HI", 19547, 57372),
+        (6, "AK", "AKMS", "AK", pd.NA, 18963),
+        (63574, "MO", "AECI", "SERC", pd.NA, 1),
+        (2248, "CO", "WACM", "WECC", pd.NA, 1),
+        (7, "MN", "MISO", "MRO", 99999, 1),
+    ]
+    columns = [
+        "plant_id_eia",
+        "state",
+        "ba_code",
+        "nerc_region",
+        "transmission_distribution_owner_id",
+        "utility_id_eia",
+    ]
+    data = pd.DataFrame(rows, columns=columns).astype(
+        {"transmission_distribution_owner_id": "Int64"}
+    )
+    plants = data[columns[:4]]
+    yearly_plants = data[["plant_id_eia"] + columns[4:]].assign(
+        report_date=pd.Timestamp("2024-01-01")
+    )
+    monkeypatch.setattr(
+        helpers.load_data,
+        "load_pudl_table",
+        lambda table, columns=None: yearly_plants,
+    )
+    result = helpers.add_plant_egrid_subregion(plants, 2024).set_index("plant_id_eia")
+    expected = {
+        1: "ERCT",  # NERC region TRE
+        2: "PRMS",  # Puerto Rico
+        3: "NWPP",  # BA entirely within a subregion
+        4: "MROW",  # transmission owner crosswalk
+        5: "HIOA",  # transmission owner crosswalk, applied before the utility one
+        6: "AKMS",  # utility crosswalk, matching OGE's AKMS BA code as "NA"
+        63574: "MROW",  # plant-level assignment replaces the BA's SRMW
+        2248: "RMPA",  # NERC assessment area
+    }
+    for plant_id, subregion in expected.items():
+        assert result.loc[plant_id, "egrid_subregion"] == subregion
+    # a transmission owner that is not in the crosswalk is left blank
+    assert pd.isna(result.loc[7, "egrid_subregion"])
+
+
+def test_fill_egrid_subregion_from_crosswalk_conflicting_keys():
+    """A key that maps to more than one subregion should raise an error, unless the
+    step drops conflicting keys, as eGRID does for the utility and NERC assessment
+    area crosswalks.
+
+    Duplicate rows and rows without a subregion must not count as conflicts, since
+    EPA's crosswalks contain both.
+    """
+    plants = pd.DataFrame(
+        {"ba_code": ["A", "B", "C"], "egrid_subregion": pd.NA}, index=[10, 11, 12]
+    )
+    crosswalk = pd.DataFrame(
+        {
+            "ba_code": ["A", "A", "B", "B", "C"],
+            "egrid_subregion": ["X", "X", "Y", "Z", pd.NA],
+        }
+    )
+    with pytest.raises(ValueError):
+        helpers.fill_egrid_subregion_from_crosswalk(plants, crosswalk, on=["ba_code"])
+    result = helpers.fill_egrid_subregion_from_crosswalk(
+        plants, crosswalk, on=["ba_code"], drop_conflicting_keys=True
+    )
+    # no plants are added or dropped
+    assert result["ba_code"].tolist() == ["A", "B", "C"]
+    # a duplicated row still gives its subregion
+    assert result.loc[0, "egrid_subregion"] == "X"
+    # a conflicting key and a blank subregion are left blank
+    assert result.loc[[1, 2], "egrid_subregion"].isna().all()
+
+
+def test_fill_egrid_subregion_from_crosswalk_replace():
+    """Plant-level assignments should replace a plant's subregion, while other steps
+    should only fill plants that don't have one yet."""
+    plants = pd.DataFrame(
+        {"plant_id_eia": [1, 2, 3], "egrid_subregion": ["X", pd.NA, "X"]}
+    )
+    crosswalk = pd.DataFrame({"plant_id_eia": [1, 2], "egrid_subregion": ["Y", "Y"]})
+    filled = helpers.fill_egrid_subregion_from_crosswalk(
+        plants, crosswalk, on=["plant_id_eia"]
+    )
+    assert filled["egrid_subregion"].tolist() == ["X", "Y", "X"]
+    replaced = helpers.fill_egrid_subregion_from_crosswalk(
+        plants, crosswalk, on=["plant_id_eia"], replace=True
+    )
+    assert replaced["egrid_subregion"].tolist() == ["Y", "Y", "X"]
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "xwalk_balancing_authority.csv",
+        "xwalk_subregion_transmission.csv",
+        "xwalk_subregion_utility.csv",
+        "xwalk_oris_subregion.csv",
+        "nerc_assessment_areas_grouped_by_plant.csv",
+        "xwalk_nerc_assessment.csv",
+    ],
+)
+def test_egrid_subregion_crosswalk_values(file_name):
+    """Rows added to the crosswalks by hand should use known sources and subregions.
+
+    Every row needs a source of egrid2023 or oge, so that OGE's rows can be told
+    apart from EPA's, and every subregion must be in egrid_nerc_subregions.csv, so a
+    misspelled code can't create a new subregion.
+    """
+    crosswalk = load_data.load_egrid_subregion_crosswalk(file_name)
+    assert crosswalk["source"].isin(["egrid2023", "oge"]).all()
+    if "egrid_subregion" in crosswalk.columns:
+        subregions = load_data.load_egrid_subregion_crosswalk(
+            "egrid_nerc_subregions.csv"
+        )["egrid_subregion"]
+        assert crosswalk["egrid_subregion"].dropna().isin(subregions).all()
+
+
 @pytest.fixture
 def hawaii_plant_ba():
     """Plants with the columns create_plant_ba_table has when Hawaii BAs are assigned.
