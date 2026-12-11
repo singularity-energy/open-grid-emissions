@@ -1,4 +1,4 @@
-Plant Code,Assessment Area,source
+plant_id_eia,nerc_assessment_area,source
 2243,SPP,egrid2023
 2244,SPP,egrid2023
 2248,WECC-RMRG,egrid2023
@@ -234,20 +234,6 @@ Plant Code,Assessment Area,source
 2237,SPP,egrid2023
 2238,SPP,egrid2023
 2241,SPP,egrid2023
-,FRCC,egrid2023
-,MISO,egrid2023
-,NPCC-Maritimes,egrid2023
-,NPCC-New England,egrid2023
-,NPCC-New York,egrid2023
-,PJM,egrid2023
-,SERC-E,egrid2023
-,SERC-N,egrid2023
-,SERC-SE,egrid2023
-,SPP,egrid2023
-,Texas RE-ERCOT,egrid2023
-,WECC-CAMX,egrid2023
-,WECC-NWPP-US,egrid2023
-,WECC-SRSG,egrid2023
 0,PJM,egrid2023
 0,WECC-CAMX,egrid2023
 0,WECC-RMRG,egrid2023
@@ -4079,4 +4065,3 @@ Plant Code,Assessment Area,source
 855727,MISO,egrid2023
 874458,MISO,egrid2023
 999999,WECC-NWPP-US,egrid2023
-5.43405E+14,MISO,egrid2023
