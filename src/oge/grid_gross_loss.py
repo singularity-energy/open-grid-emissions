@@ -348,6 +348,7 @@ def reconcile_adjustment_sales(
     bundled_adjustment = retail_sales[
         retail_sales["sales_record_type"] == "bundled_adjustment_remainder"
     ]
+    check_bundled_adjustment_sales_are_reported(bundled_adjustment)
     bundled_adjustment = bundled_adjustment.merge(
         short_form_totals, on=group_columns, how="outer", validate="1:1"
     )
@@ -370,6 +371,17 @@ def reconcile_adjustment_sales(
     bundled_adjustment["sales_record_type"] = "bundled_adjustment_remainder"
     # remove records for zero sales
     bundled_adjustment = bundled_adjustment[bundled_adjustment["sales_mwh"] != 0.0]
+
+    # some short-form utilities leave their sales blank (for example, a few small towns
+    # and Alaska villages each year that don't report anything). Nothing is subtracted
+    # from EIA's bundled adjustment for them, and they get no estimated losses.
+    blank_short_form = short_form[short_form["sales_mwh"].isna()]
+    if len(blank_short_form) > 0:
+        logger.info(
+            f"{len(blank_short_form)} short-form utility records have blank sales, so "
+            "they have no estimated losses:\n"
+            f"{blank_short_form.to_string(index=False)}"
+        )
 
     # short-form utilities only provide bundled service
     short_form_sales = short_form.copy()[
@@ -423,6 +435,34 @@ def reconcile_adjustment_sales(
     reconciled_sales = apply_dtypes(reconciled_sales)
 
     return reconciled_sales
+
+
+def check_bundled_adjustment_sales_are_reported(
+    bundled_adjustment: pd.DataFrame,
+) -> None:
+    """Checks that each of EIA's bundled adjustment records has sales.
+
+    Short-form and customer-sited sales are subtracted from EIA's bundled adjustment in
+    their state and balancing authority, and an adjustment that doesn't exist is
+    treated as zero. An adjustment record with blank sales would be treated as zero
+    too, so its remainder would cancel out the short-form and customer-sited sales,
+    instead of showing that the adjustment is missing. This hasn't happened in
+    2016-2025.
+
+    Args:
+        bundled_adjustment (pd.DataFrame): EIA's bundled adjustment records, summed over
+            customer classes, with the columns `report_date`, `state`,
+            `balancing_authority_code_eia` and `sales_mwh`.
+
+    Raises:
+        ValueError: if a bundled adjustment record has blank sales.
+    """
+    blank = bundled_adjustment[bundled_adjustment["sales_mwh"].isna()]
+    if len(blank) > 0:
+        raise ValueError(
+            f"EIA's bundled adjustment has blank sales in {len(blank)} states and "
+            f"balancing authorities:\n{blank.to_string(index=False)}"
+        )
 
 
 def check_adjustment_covers_short_form_and_customer_sited_sales(
@@ -828,6 +868,7 @@ def calculate_loss_ratios(
     utility_losses["customer_sited_sales_mwh"] = utility_losses["sales_mwh"].where(
         utility_losses["sales_record_type"] == "customer_sited"
     )
+    check_sales_totals_are_not_all_blank(utility_losses, ["report_date"])
 
     totals = utility_losses.groupby("report_date", dropna=False)[
         [
@@ -847,7 +888,8 @@ def calculate_loss_ratios(
     ).reset_index()
     # a blank total means there are no records of that kind (for example, no
     # short-form utilities in 2019, when all utilities filed the full form), so these
-    # totals are known to be zero
+    # totals are known to be zero. `check_sales_totals_are_not_all_blank` makes sure
+    # that a blank sales total doesn't come from records with blank sales instead.
     adjustment_columns = [
         "short_form_sales_mwh",
         "short_form_losses_mwh",
@@ -945,6 +987,64 @@ def calculate_loss_ratios(
     totals = apply_dtypes(totals)
 
     return totals
+
+
+def check_sales_totals_are_not_all_blank(
+    utility_losses: pd.DataFrame, group_columns: list[str]
+) -> None:
+    """Checks that each kind of sales that is filled with zero when its total is blank
+    has at least one value in each group that has records of that kind.
+
+    The totals of short-form, behind-the-meter and customer-sited sales, and of
+    short-form utilities' estimated losses, are filled with zero when they're blank,
+    because a blank total should mean that there are no records of that kind. If there
+    are records but all of their values are blank, the total is unknown rather than
+    zero. Individual records with blank sales (such as a few short-form utilities each
+    year) are fine, since the rest of the records are still summed. This hasn't
+    happened in 2016-2025.
+
+    Args:
+        utility_losses (pd.DataFrame): output of `combine_sales_and_losses`, with the
+            columns in `group_columns`, `sales_record_type`, `sales_mwh`, `loss_rate`
+            and `estimated_losses_mwh`.
+        group_columns (list[str]): the columns that the totals are summed by.
+
+    Raises:
+        ValueError: if a group has records of a kind, but all of their values are blank.
+    """
+    is_short_form = utility_losses["sales_record_type"] == "short_form"
+    # the records of each kind, and the column that is summed for them
+    kinds = {
+        "short-form sales": (is_short_form, "sales_mwh"),
+        "short-form estimated losses": (
+            is_short_form & utility_losses["loss_rate"].notna(),
+            "estimated_losses_mwh",
+        ),
+        "behind-the-meter sales": (
+            utility_losses["sales_record_type"] == "behind_the_meter",
+            "sales_mwh",
+        ),
+        "customer-sited sales": (
+            utility_losses["sales_record_type"] == "customer_sited",
+            "sales_mwh",
+        ),
+    }
+    for kind, (has_kind, column) in kinds.items():
+        # count the values that aren't blank in each group that has records of this
+        # kind
+        value_counts = (
+            utility_losses[has_kind]
+            .groupby(group_columns, dropna=False)[column]
+            .count()
+            .reset_index(name="values")
+        )
+        all_blank = value_counts[value_counts["values"] == 0]
+        if len(all_blank) > 0:
+            raise ValueError(
+                f"Every record of {kind} is blank in {len(all_blank)} groups, so their "
+                f"total is unknown rather than zero:\n"
+                f"{all_blank[group_columns].to_string(index=False)}"
+            )
 
 
 def check_loss_ratios_are_plausible(

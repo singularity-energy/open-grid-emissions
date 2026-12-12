@@ -321,6 +321,33 @@ def test_reconcile_adjustment_sales_warns_if_parts_exceed_adjustment(
     )
 
 
+def test_reconcile_adjustment_sales_rejects_blank_bundled_adjustment(
+    sales, short_form, customer_sited
+):
+    """A bundled adjustment record with blank sales should raise an error, rather than
+    be treated as zero, which would make its remainder cancel out the short-form and
+    customer-sited sales in its state and balancing authority.
+    """
+    is_nd_adjustment = (sales["utility_id_eia"] == 99999) & (sales["state"] == "ND")
+    sales.loc[is_nd_adjustment, "sales_mwh"] = np.nan
+
+    with pytest.raises(ValueError, match="bundled adjustment has blank sales"):
+        grid_gross_loss.reconcile_adjustment_sales(sales, short_form, customer_sited)
+
+
+def test_reconcile_adjustment_sales_logs_blank_short_form_sales(
+    sales, short_form, customer_sited, caplog
+):
+    """Short-form utilities that leave their sales blank (utility 15) should be listed
+    in the log, since they get no estimated losses, but shouldn't stop the
+    calculation.
+    """
+    with caplog.at_level(logging.INFO):
+        grid_gross_loss.reconcile_adjustment_sales(sales, short_form, customer_sited)
+
+    assert "1 short-form utility records have blank sales" in caplog.text
+
+
 def test_calculate_most_recent_loss_rates(operational_data):
     """Each utility's loss rate should come from its most recent year with reported
     losses.
@@ -751,6 +778,37 @@ def test_calculate_loss_ratios_without_short_form_utilities(
     ]:
         assert result[column] == 0.0
     assert result["loss_ratio"] == pytest.approx(result["eia_loss_ratio"])
+
+
+@pytest.mark.parametrize(
+    "kind, blank_utilities",
+    [
+        # every short-form utility (10 to 17)
+        ("short-form sales", [10, 11, 12, 13, 14, 15, 16, 17]),
+        # every short-form utility with a loss rate, which leaves only utility 13
+        ("short-form estimated losses", [10, 11, 12, 14, 15, 16, 17]),
+        # the two customer-sited plants' utilities
+        ("customer-sited sales", [1, 20]),
+    ],
+)
+def test_calculate_loss_ratios_rejects_all_blank_sales(
+    sales, short_form, operational_data, customer_sited, kind, blank_utilities
+):
+    """If every record of a kind of sales is blank, its total should raise an error
+    rather than be filled with zero, since the total is unknown rather than zero.
+    Individual blank records, such as utility 15's short-form sales, are fine (see
+    `test_calculate_loss_ratios`).
+    """
+    short_form.loc[short_form["utility_id_eia"].isin(blank_utilities), "sales_mwh"] = (
+        np.nan
+    )
+    customer_sited.loc[
+        customer_sited["utility_id_eia"].isin(blank_utilities), "sales_mwh"
+    ] = np.nan
+    utility_losses = combine(sales, short_form, operational_data, customer_sited)
+
+    with pytest.raises(ValueError, match=f"Every record of {kind} is blank"):
+        grid_gross_loss.calculate_loss_ratios(utility_losses, grid_supply())
 
 
 def test_calculate_national_grid_gross_loss_rejects_early_years():
