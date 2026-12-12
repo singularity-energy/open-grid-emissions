@@ -8,8 +8,9 @@ copies of the static tables EPA used in eGRID2023 production, from
 
 As in EPA's process, plants that the tables do not cover are mapped by adding rows to
 the tables by hand. `notebooks/manual_data/update_egrid_subregion_crosswalks.ipynb`
-lists these plants for a given year and drafts their rows. Each crosswalk has a `source` column that records where a row came
-from: `egrid2023` for rows from EPA's files, and `oge` for rows added by OGE.
+lists these plants for a given year and drafts their rows. Each crosswalk has a
+`source` column that records where a row came from: `EPA` for rows from EPA's files,
+and `oge` for rows added by OGE.
 `egrid_nerc_subregions.csv` lists the subregion names and has no `source` column.
 
 ## Changes from EPA's files
@@ -20,7 +21,7 @@ The columns are renamed to OGE's column names (e.g. `SUBRGN` to `egrid_subregion
 files use `NA` for a missing BA code or NERC region and `-9999` for a missing
 transmission owner ID. A blank key matches plants that are missing that key.
 
-These corrections keep `source` = `egrid2023`:
+These corrections keep `source` = `EPA`:
 
 - `xwalk_subregion_transmission.csv`: the BA code `PS` (transmission owner 15466) is
   corrected to `PSCO`, and `IS` (transmission owner 59497) to `ISNE`.

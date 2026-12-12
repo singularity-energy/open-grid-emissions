@@ -564,12 +564,12 @@ def test_fill_egrid_subregion_from_crosswalk_replace():
 def test_egrid_subregion_crosswalk_values(file_name):
     """Rows added to the crosswalks by hand should use known sources and subregions.
 
-    Every row needs a source of egrid2023 or oge, so that OGE's rows can be told
+    Every row needs a source of EPA or oge, so that OGE's rows can be told
     apart from EPA's, and every subregion must be in egrid_nerc_subregions.csv, so a
     misspelled code can't create a new subregion.
     """
     crosswalk = load_data.load_egrid_subregion_crosswalk(file_name)
-    assert crosswalk["source"].isin(["egrid2023", "oge"]).all()
+    assert crosswalk["source"].isin(["EPA", "oge"]).all()
     if "egrid_subregion" in crosswalk.columns:
         subregions = load_data.load_egrid_subregion_crosswalk(
             "egrid_nerc_subregions.csv"
