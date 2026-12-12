@@ -662,6 +662,17 @@ def test_calculate_grid_gross_loss_from_totals(
     assert result["grid_gross_loss"] == pytest.approx(
         700.0 / (9000.0 + 200.0 - 60.0 - 300.0)
     )
+    # which is the same as dividing by the disposition, as eGRID frames it
+    disposition = (
+        result["delivered_energy_mwh"]
+        + result["international_exports_mwh"]
+        + result["interregional_exports_mwh"]
+        + result["losses_mwh"]
+        + result["unaccounted_mwh"]
+    )
+    assert result["grid_gross_loss"] == pytest.approx(
+        result["losses_mwh"] / disposition
+    )
 
 
 def test_calculate_grid_gross_loss_from_totals_without_short_form_utilities(

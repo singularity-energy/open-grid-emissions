@@ -1567,6 +1567,28 @@ def check_sales_totals_are_not_all_blank(
             )
 
 
+def check_unaccounted_electricity_is_not_blank(grid_gross_loss: pd.DataFrame) -> None:
+    """Warns about regions whose unaccounted electricity is blank.
+
+    Grid gross loss is calculated from the supply to the grid, so it still has a value
+    when a part of the disposition (delivered energy or exports) is blank. Unaccounted
+    electricity is calculated from every part of the disposition, so a blank value
+    shows that one of them is missing, which would otherwise go unnoticed.
+
+    Args:
+        grid_gross_loss (pd.DataFrame): output of
+            `grid_gross_loss.calculate_grid_gross_loss_from_totals`, with the columns
+            `report_date`, `region` and `unaccounted_mwh`.
+    """
+    blank = grid_gross_loss[grid_gross_loss["unaccounted_mwh"].isna()]
+    if len(blank) > 0:
+        logger.warning(
+            f"{len(blank)} regions have blank unaccounted electricity, so part of "
+            "the disposition of the energy entering their grid is missing:\n"
+            f"{blank.to_string(index=False)}"
+        )
+
+
 def check_loss_ratios_are_plausible(
     df: pd.DataFrame, ratio_columns: list[str], allow_blank: bool = False
 ) -> None:

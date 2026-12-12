@@ -151,6 +151,7 @@ def calculate_grid_gross_loss(
 
     grid_gross_loss = calculate_grid_gross_loss_from_totals(totals)
     validation.check_loss_ratios_are_plausible(grid_gross_loss, ["grid_gross_loss"])
+    validation.check_unaccounted_electricity_is_not_blank(grid_gross_loss)
 
     return grid_gross_loss
 
@@ -954,9 +955,11 @@ def calculate_grid_gross_loss_from_totals(totals: pd.DataFrame) -> pd.DataFrame:
     - `unaccounted_mwh` is the rest of the supply to the grid, which isn't delivered,
       exported or lost. Customer-sited sales are in net generation but never enter the
       grid, so they're left out of the supply.
-    - `grid_gross_loss` divides the losses by the energy entering the grid: delivered
-      energy, exports, losses and unaccounted electricity. This equals the supply to
-      the grid minus customer-sited sales.
+    - `grid_gross_loss` divides the losses by the energy entering the grid: the supply
+      to the grid minus customer-sited sales. eGRID frames this denominator as the
+      disposition of the electricity (delivered energy, exports, losses and
+      unaccounted electricity), which adds up to the same value, since unaccounted
+      electricity is the rest of the supply after the other parts of the disposition.
 
     An interconnection's imports from other interconnections are part of its supply, and
     its exports to other interconnections are part of its disposition, like
@@ -1014,15 +1017,16 @@ def calculate_grid_gross_loss_from_totals(totals: pd.DataFrame) -> pd.DataFrame:
         - totals["interregional_exports_mwh"]
         - totals["losses_mwh"]
     )
-    # grid gross loss is the share of the energy entering the grid that is lost. As in
-    # eGRID's calculation, unaccounted electricity is treated as energy that entered the
-    # grid but wasn't lost, so it's only added to the denominator.
+    # grid gross loss is the share of the energy entering the grid that is lost. eGRID
+    # frames the energy entering the grid on the disposition side, as the delivered
+    # energy, exports, losses and unaccounted electricity, treating unaccounted
+    # electricity as energy that entered the grid but wasn't lost. Unaccounted
+    # electricity is calculated above as the rest of the supply after the other parts
+    # of the disposition, so the disposition always adds up to the supply to the grid
+    # minus customer-sited sales, and grid gross loss is calculated from the supply
+    # directly.
     totals["grid_gross_loss"] = totals["losses_mwh"] / (
-        totals["delivered_energy_mwh"]
-        + totals["international_exports_mwh"]
-        + totals["interregional_exports_mwh"]
-        + totals["losses_mwh"]
-        + totals["unaccounted_mwh"]
+        totals["grid_supply_mwh"] - totals["customer_sited_sales_mwh"]
     )
 
     # the supply to the grid, then each part of its disposition, with the components

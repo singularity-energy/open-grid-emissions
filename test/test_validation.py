@@ -12,6 +12,7 @@ from oge.validation import (
     check_only_withheld_utilities_repeat,
     check_retail_sales_match,
     check_totals_are_unchanged,
+    check_unaccounted_electricity_is_not_blank,
     hourly_profile_source_metric,
 )
 import oge.validation as validation
@@ -326,6 +327,35 @@ def test_check_adjustment_covers_short_form_and_customer_sited_sales(caplog):
 
     assert "in 1 states and balancing authorities" in caplog.text
     assert "CA" in caplog.text
+
+
+def test_check_unaccounted_electricity_is_not_blank(caplog):
+    """A region with blank unaccounted electricity should be listed in a warning.
+
+    Grid gross loss is calculated from the supply to the grid, so it isn't blank when a
+    part of the disposition is missing, and this warning is the only sign of it.
+    """
+    grid_gross_loss = pd.DataFrame(
+        {
+            "report_date": pd.to_datetime(["2024-01-01", "2024-01-01"]),
+            "region": ["eastern", "western"],
+            "unaccounted_mwh": [100.0, np.nan],
+            "grid_gross_loss": [0.05, 0.04],
+        }
+    )
+
+    with caplog.at_level(logging.WARNING):
+        check_unaccounted_electricity_is_not_blank(grid_gross_loss)
+    # only the western region, whose unaccounted electricity is blank, is listed
+    assert "1 regions have blank unaccounted electricity" in caplog.text
+    assert "western" in caplog.text
+    assert "eastern" not in caplog.text
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        check_unaccounted_electricity_is_not_blank(grid_gross_loss.iloc[[0]])
+    # nothing is listed when every region has a value
+    assert "unaccounted" not in caplog.text
 
 
 def test_check_loss_ratios_are_plausible_warns_about_blank_ratio(caplog):
