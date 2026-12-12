@@ -1,0 +1,16 @@
+nerc_assessment_area,egrid_subregion,source
+FRCC,FRCC,egrid2023
+MISO,,egrid2023
+NPCC-Maritimes,NEWE,egrid2023
+NPCC-New England,NEWE,egrid2023
+NPCC-New York,,egrid2023
+PJM,,egrid2023
+SERC-E,SRVC,egrid2023
+SERC-N,SRTV,egrid2023
+SERC-SE,SRSO,egrid2023
+SPP,,egrid2023
+Texas RE-ERCOT,ERCT,egrid2023
+WECC-CAMX,CAMX,egrid2023
+WECC-NWPP-US,NWPP,egrid2023
+WECC-RMRG,RMPA,egrid2023
+WECC-SRSG,AZNM,egrid2023

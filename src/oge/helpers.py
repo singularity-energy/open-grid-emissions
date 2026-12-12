@@ -175,6 +175,9 @@ def create_plant_attributes_table(
     # other
     plant_attributes = add_plant_interconnection(plant_attributes, year)
 
+    # add the eGRID subregion, which uses the BA code and NERC region
+    plant_attributes = add_plant_egrid_subregion(plant_attributes, year)
+
     # add nameplate capacity
     plant_attributes = add_plant_nameplate_capacity(year, plant_attributes)
 
@@ -200,6 +203,7 @@ def create_plant_attributes_table(
         "ba_code_physical",
         "nerc_region",
         "interconnection",
+        "egrid_subregion",
         "latitude",
         "longitude",
         "plant_operating_date",
@@ -910,16 +914,7 @@ def add_plant_nerc_region(df: pd.DataFrame, year: int) -> pd.DataFrame:
     plant_nerc = plant_nerc[
         plant_nerc["nerc_region"].notna() & (plant_nerc["nerc_region"] != "UNK")
     ]
-    report_year = plant_nerc["report_date"].dt.year
-    # keep the most recent record up to the current year, or else the earliest record
-    # after the current year
-    plant_nerc = (
-        plant_nerc.assign(
-            after_year=report_year > year, years_apart=(report_year - year).abs()
-        )
-        .sort_values(["plant_id_eia", "after_year", "years_apart"])
-        .drop_duplicates(subset="plant_id_eia", keep="first")
-    )
+    plant_nerc = select_plant_record_for_year(plant_nerc, year)
     df = df.merge(
         plant_nerc[["plant_id_eia", "nerc_region"]],
         how="left",
@@ -1112,6 +1107,223 @@ def assign_alaska_interconnection(df: pd.DataFrame, year: int) -> pd.DataFrame:
     )
 
     return df
+
+
+def add_plant_egrid_subregion(df: pd.DataFrame, year: int) -> pd.DataFrame:
+    """Adds the eGRID subregion of each plant.
+
+    Subregions are assigned with the crosswalks in reference_tables/egrid_subregions,
+    which started as the tables EPA used for eGRID2023. They are applied in the order
+    described in the eGRID technical guide (section 3.4.2). Each step only fills plants
+    that are still unassigned, except for the plant-level assignments, which replace
+    earlier ones:
+
+    1. NERC region TRE is assigned ERCT, FRCC is assigned FRCC, and Puerto Rico is
+       assigned PRMS.
+    2. BAs located entirely within one subregion.
+    3. NERC region, BA and transmission or distribution system owner ID.
+    4. NERC region, BA, transmission or distribution system owner ID and utility ID.
+    5. Plant-level assignments.
+    6. The plant's NERC Long-Term Reliability Assessment area.
+
+    EPA's eGRID production code applies steps 3 and 4 in the opposite order.
+
+    The transmission or distribution system owner ID and utility ID are taken from the
+    plant's EIA-860 record for the current year, chosen the same way as the NERC
+    region. As in eGRID, plants that the crosswalks do not cover are left without a
+    subregion, and are mapped by adding rows to the crosswalks by hand, with
+    notebooks/manual_data/update_egrid_subregion_crosswalks.ipynb.
+
+    Args:
+        df (pd.DataFrame): table with 'plant_id_eia', 'state', 'ba_code' and
+            'nerc_region' columns.
+        year (int): a four-digit year.
+
+    Returns:
+        pd.DataFrame: original data frame with an additional 'egrid_subregion'
+            column.
+    """
+    # add the plant's transmission owner and utility, which some crosswalks match on
+    plant_ids = load_data.load_pudl_table(
+        "out_eia__yearly_plants",
+        columns=[
+            "plant_id_eia",
+            "report_date",
+            "transmission_distribution_owner_id",
+            "utility_id_eia",
+        ],
+    )
+    plant_ids = select_plant_record_for_year(plant_ids, year)
+    plant_ids = plant_ids.drop(columns="report_date")
+    df = df.merge(plant_ids, how="left", on="plant_id_eia", validate="m:1")
+    df = df.astype(
+        {"transmission_distribution_owner_id": "Int32", "utility_id_eia": "Int32"}
+    )
+
+    # the crosswalks give plants without a BA a blank BA code, so match on a copy of
+    # the BA code without the state codes that OGE gives these plants (e.g. AKMS)
+    state_ba_code = (df["ba_code"] == df["state"] + "MS").fillna(False)
+    df["crosswalk_ba_code"] = df["ba_code"].mask(state_ba_code)
+
+    # 1. NERC regions within a single subregion, and Puerto Rico
+    df["egrid_subregion"] = df["nerc_region"].map(
+        {"TRE": "ERCT", "FRCC": "FRCC", "PR": "PRMS"}
+    )
+
+    # 2. BAs located entirely within one subregion
+    ba_xwalk = load_data.load_egrid_subregion_crosswalk("xwalk_balancing_authority.csv")
+    df = fill_egrid_subregion_from_crosswalk(
+        df,
+        ba_xwalk.rename(columns={"ba_code": "crosswalk_ba_code"}),
+        on=["crosswalk_ba_code"],
+    )
+
+    # 3. NERC region, BA and transmission owner
+    transmission_xwalk = load_data.load_egrid_subregion_crosswalk(
+        "xwalk_subregion_transmission.csv"
+    )
+    df = fill_egrid_subregion_from_crosswalk(
+        df,
+        transmission_xwalk.rename(columns={"ba_code": "crosswalk_ba_code"}),
+        on=["nerc_region", "crosswalk_ba_code", "transmission_distribution_owner_id"],
+    )
+
+    # 4. NERC region, BA, transmission owner and utility, for plants that the
+    # transmission owner alone does not resolve. As in eGRID, keys that map to more
+    # than one subregion are not used
+    utility_xwalk = load_data.load_egrid_subregion_crosswalk(
+        "xwalk_subregion_utility.csv"
+    )
+    df = fill_egrid_subregion_from_crosswalk(
+        df,
+        utility_xwalk.rename(columns={"ba_code": "crosswalk_ba_code"}),
+        on=[
+            "nerc_region",
+            "crosswalk_ba_code",
+            "transmission_distribution_owner_id",
+            "utility_id_eia",
+        ],
+        drop_conflicting_keys=True,
+    )
+
+    # 5. plant-level assignments, which replace earlier assignments
+    plant_xwalk = load_data.load_egrid_subregion_crosswalk("xwalk_oris_subregion.csv")
+    df = fill_egrid_subregion_from_crosswalk(
+        df, plant_xwalk, on=["plant_id_eia", "state"], replace=True
+    )
+
+    # 6. NERC assessment area. As in eGRID, plants in more than one area are not used
+    assessment_areas = load_data.load_egrid_subregion_crosswalk(
+        "nerc_assessment_areas_grouped_by_plant.csv"
+    ).drop(columns="source")
+    assessment_xwalk = load_data.load_egrid_subregion_crosswalk(
+        "xwalk_nerc_assessment.csv"
+    )
+    assessment_areas = assessment_areas.merge(
+        assessment_xwalk, how="left", on="nerc_assessment_area", validate="m:1"
+    )
+    df = fill_egrid_subregion_from_crosswalk(
+        df, assessment_areas, on=["plant_id_eia"], drop_conflicting_keys=True
+    )
+
+    df = df.drop(
+        columns=[
+            "transmission_distribution_owner_id",
+            "utility_id_eia",
+            "crosswalk_ba_code",
+        ]
+    )
+    df["egrid_subregion"] = df["egrid_subregion"].astype("string")
+
+    if df["egrid_subregion"].isna().any():
+        missing = df[df["egrid_subregion"].isna()]
+        logger.warning(
+            f"{len(missing)} plants are missing an eGRID subregion and need to be "
+            "added to the crosswalks with notebooks/manual_data/"
+            "update_egrid_subregion_crosswalks.ipynb. Plants by BA: "
+            f"{missing['ba_code'].value_counts().to_dict()}"
+        )
+    return df
+
+
+def fill_egrid_subregion_from_crosswalk(
+    df: pd.DataFrame,
+    crosswalk: pd.DataFrame,
+    on: list[str],
+    drop_conflicting_keys: bool = False,
+    replace: bool = False,
+) -> pd.DataFrame:
+    """Fills each plant's eGRID subregion from one of the eGRID subregion crosswalks.
+
+    Rows without a subregion and duplicate rows are dropped from the crosswalk first.
+    As in the crosswalks, blank keys match blank keys, e.g. a plant without a
+    transmission owner matches a crosswalk row with a blank owner.
+
+    Args:
+        df (pd.DataFrame): table with the `on` columns and an 'egrid_subregion'
+            column.
+        crosswalk (pd.DataFrame): crosswalk with the `on` columns and an
+            'egrid_subregion' column.
+        on (list[str]): columns to match plants to the crosswalk on.
+        drop_conflicting_keys (bool, optional): if True, keys that map to more than
+            one subregion are dropped, as eGRID does for the utility and NERC
+            assessment area crosswalks. If False, such keys raise an error. Defaults to
+            False.
+        replace (bool, optional): if True, the crosswalk's subregion replaces the
+            plant's subregion. If False, it only fills plants without one. Defaults to
+            False.
+
+    Raises:
+        ValueError: if a key maps to more than one subregion and
+            `drop_conflicting_keys` is False.
+
+    Returns:
+        pd.DataFrame: original data frame with the 'egrid_subregion' column filled
+            from the crosswalk.
+    """
+    crosswalk = crosswalk.copy()[on + ["egrid_subregion"]]
+    crosswalk = crosswalk.dropna(subset="egrid_subregion").drop_duplicates()
+
+    # keys that map to more than one subregion can't be used
+    conflicting = crosswalk.duplicated(subset=on, keep=False)
+    if conflicting.any():
+        if not drop_conflicting_keys:
+            raise ValueError(
+                f"eGRID subregion crosswalk keys map to more than one subregion:\n"
+                f"{crosswalk[conflicting].to_string()}"
+            )
+        crosswalk = crosswalk[~conflicting]
+
+    crosswalk = crosswalk.rename(columns={"egrid_subregion": "crosswalk_subregion"})
+    df = df.merge(crosswalk, how="left", on=on, validate="m:1")
+    if replace:
+        df["egrid_subregion"] = df["crosswalk_subregion"].fillna(df["egrid_subregion"])
+    else:
+        df["egrid_subregion"] = df["egrid_subregion"].fillna(df["crosswalk_subregion"])
+    return df.drop(columns="crosswalk_subregion")
+
+
+def select_plant_record_for_year(records: pd.DataFrame, year: int) -> pd.DataFrame:
+    """Keeps one yearly record per plant for the current year.
+
+    The most recent record up to the current year is kept, or the earliest record after
+    the current year if a plant has none before.
+
+    Args:
+        records (pd.DataFrame): yearly plant records with 'plant_id_eia' and
+            'report_date' columns.
+        year (int): a four-digit year.
+
+    Returns:
+        pd.DataFrame: one record per plant.
+    """
+    report_year = records["report_date"].dt.year
+    records = records.assign(
+        after_year=report_year > year, years_apart=(report_year - year).abs()
+    )
+    records = records.sort_values(["plant_id_eia", "after_year", "years_apart"])
+    records = records.drop_duplicates(subset="plant_id_eia", keep="first")
+    return records.drop(columns=["after_year", "years_apart"])
 
 
 def add_plant_operating_and_retirement_dates(df: pd.DataFrame) -> pd.DataFrame:
