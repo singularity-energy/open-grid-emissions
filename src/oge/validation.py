@@ -1590,23 +1590,32 @@ def check_unaccounted_electricity_is_not_blank(grid_gross_loss: pd.DataFrame) ->
 
 
 def check_loss_ratios_are_plausible(
-    df: pd.DataFrame, ratio_columns: list[str], allow_blank: bool = False
+    df: pd.DataFrame,
+    ratio_columns: list[str],
+    allow_blank: bool = False,
+    description: str = "records",
 ) -> None:
     """Warns about loss ratios that are outside the plausible range of 0% to 20%, or
     blank.
 
-    The same range is used for national and regional ratios and for individual
-    utilities' loss rates. EIA's national ratio (losses / retail sales) was between
-    4.4% and 7.8% from 2001 to 2024, and about 2% of the rates that short-form
-    utilities reported when they filed the full form are above 20% (a few are
-    thousands of times their retail sales).
+    The range is used for ratios that compare losses with all of the electricity
+    entering the grid or handled by a utility: the grid gross loss of each region, and
+    utilities' supply loss rates (losses divided by total sources). EIA's national
+    ratio of losses to retail sales was between 4.4% and 7.8% from 2001 to 2024, so
+    losses well above 20% of a utility's sources are more likely to be a reporting
+    error. In 2016-2025, about 20 short-form utilities' rates and 5-17 full-form
+    utilities a year are outside the range (28 in 2019, when every utility filed the
+    full form). Some of these are legitimate, such as transmission companies, whose
+    only disposition is losses.
 
     Args:
-        df (pd.DataFrame): table of loss ratios, such as national ratios by year or
-            short-form utilities' loss rates.
+        df (pd.DataFrame): table of loss ratios, such as each region's grid gross loss
+            or utilities' loss rates.
         ratio_columns (list[str]): the loss ratio columns to check.
         allow_blank (bool, optional): whether blank ratios are expected, so they
             shouldn't be reported. Defaults to False.
+        description (str, optional): what the records of `df` are, for the warning.
+            Defaults to "records".
     """
     low, high = 0.0, 0.2
     for column in ratio_columns:
@@ -1616,7 +1625,7 @@ def check_loss_ratios_are_plausible(
         if implausible.any():
             blank_note = "" if allow_blank else " or blank"
             logger.warning(
-                f"{implausible.sum()} records have a {column} outside the range "
+                f"{implausible.sum()} {description} have a {column} outside the range "
                 f"{low:.0%} to {high:.0%}{blank_note}:\n"
                 f"{df[implausible].to_string(index=False)}"
             )

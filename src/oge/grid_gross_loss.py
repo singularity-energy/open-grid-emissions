@@ -150,7 +150,9 @@ def calculate_grid_gross_loss(
     totals = pd.concat([interconnection_totals, national_totals], ignore_index=True)
 
     grid_gross_loss = calculate_grid_gross_loss_from_totals(totals)
-    validation.check_loss_ratios_are_plausible(grid_gross_loss, ["grid_gross_loss"])
+    validation.check_loss_ratios_are_plausible(
+        grid_gross_loss, ["grid_gross_loss"], description="regions"
+    )
     validation.check_unaccounted_electricity_is_not_blank(grid_gross_loss)
 
     return grid_gross_loss
@@ -217,7 +219,9 @@ def load_utility_losses(
             `combine_sales_and_losses`.
     """
     # load operational data for every year up to this one, because short-form
-    # utilities' loss rates come from the last year they filed the full form
+    # utilities' loss rates come from the last year they filed the full form. Total
+    # sources are only used for the supply loss rates, so they aren't part of
+    # `OPERATIONAL_DATA_COLUMNS`, which are kept for each utility's sales and losses.
     operational_data = load_data.load_pudl_table(
         "core_eia861__yearly_operational_data_misc",
         year=earliest_data_year,
@@ -227,6 +231,7 @@ def load_utility_losses(
             "utility_id_eia",
             "state",
             "nerc_region",
+            "total_sources_mwh",
         ]
         + OPERATIONAL_DATA_COLUMNS,
     )
@@ -240,7 +245,7 @@ def load_utility_losses(
     operational_data = (
         operational_data.groupby(
             ["utility_id_eia", "report_date", "state", "nerc_region"], dropna=False
-        )[OPERATIONAL_DATA_COLUMNS]
+        )[OPERATIONAL_DATA_COLUMNS + ["total_sources_mwh"]]
         .sum(min_count=1)
         .reset_index()
     )
@@ -518,48 +523,84 @@ def reconcile_adjustment_sales(
 def calculate_most_recent_loss_rates(
     operational_data: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Calculates each utility's loss rate in its most recent full-form year.
+    """Calculates each utility's loss rates in its most recent full-form year.
 
-    The loss rate is a utility's reported losses divided by its retail sales, from the
-    most recent year in `operational_data` in which it reported both. Reported zero
-    losses are used as a 0% rate, negative losses are clipped to zero, and years with
-    blank losses are skipped.
+    The rates come from the most recent year in `operational_data` in which the
+    utility reported both losses and retail sales (see `calculate_loss_rates`).
+    Reported zero losses are used as a 0% rate, negative losses are clipped to zero,
+    and years with blank losses are skipped.
 
     Args:
         operational_data (pd.DataFrame): EIA-861 operational data for all years up to
             the data year (later years must already be removed), with the columns
-            `report_date`, `utility_id_eia`, `retail_sales_mwh` and
-            `total_energy_losses_mwh`.
+            `report_date`, `utility_id_eia`, `retail_sales_mwh`, `total_sources_mwh`
+            and `total_energy_losses_mwh`.
 
     Returns:
         pd.DataFrame: one record per utility, with the columns `utility_id_eia`,
-            `full_form_report_year` and `sales_loss_rate`.
+            `full_form_report_year`, `sales_loss_rate` and `supply_loss_rate`.
     """
-    # sum each utility's records in each year, since withheld utilities (88888) have
-    # more than one record (one for each NERC region)
-    rates = (
-        operational_data.groupby(["utility_id_eia", "report_date"], dropna=False)[
-            ["retail_sales_mwh", "total_energy_losses_mwh"]
-        ]
-        .sum(min_count=1)
-        .reset_index()
-    )
+    rates = calculate_loss_rates(operational_data)
 
     # only years in which the utility reported losses and retail sales
     rates = rates[
         (rates["retail_sales_mwh"] > 0) & rates["total_energy_losses_mwh"].notna()
     ]
-    rates["sales_loss_rate"] = (
-        rates["total_energy_losses_mwh"] / rates["retail_sales_mwh"]
-    )
     # losses can't be negative
-    rates["sales_loss_rate"] = rates["sales_loss_rate"].clip(lower=0)
+    rate_columns = ["sales_loss_rate", "supply_loss_rate"]
+    rates[rate_columns] = rates[rate_columns].clip(lower=0)
 
     # keep each utility's most recent year
     rates = rates.sort_values("report_date")
     rates = rates.drop_duplicates(subset="utility_id_eia", keep="last")
     rates["full_form_report_year"] = rates["report_date"].dt.year
-    rates = rates[["utility_id_eia", "full_form_report_year", "sales_loss_rate"]]
+    rates = rates[["utility_id_eia", "full_form_report_year"] + rate_columns]
+
+    rates = apply_dtypes(rates)
+
+    return rates
+
+
+def calculate_loss_rates(operational_data: pd.DataFrame) -> pd.DataFrame:
+    """Calculates each utility's losses as a share of its retail sales and of its
+    total sources in each year.
+
+    - `sales_loss_rate` is the utility's losses divided by its retail sales. It's used
+      to estimate the losses of short-form utilities, which only report their sales.
+    - `supply_loss_rate` is the utility's losses divided by its total sources (its net
+      generation, purchases, and electricity exchanged and wheeled), which equal its
+      total disposition. It compares losses with all of the electricity the utility
+      handles, so unlike `sales_loss_rate`, it isn't large for utilities that mostly
+      sell for resale. It's used to check whether losses are plausible.
+
+    A rate is blank when its denominator isn't positive.
+
+    Args:
+        operational_data (pd.DataFrame): EIA-861 operational data, with the columns
+            `report_date`, `utility_id_eia`, `retail_sales_mwh`, `total_sources_mwh`
+            and `total_energy_losses_mwh`.
+
+    Returns:
+        pd.DataFrame: one record per utility and `report_date`, with the columns
+            `utility_id_eia`, `report_date`, `retail_sales_mwh`, `total_sources_mwh`,
+            `total_energy_losses_mwh`, `sales_loss_rate` and `supply_loss_rate`.
+    """
+    # sum each utility's records in each year, since withheld utilities (88888) have
+    # more than one record (one for each NERC region)
+    rates = (
+        operational_data.groupby(["utility_id_eia", "report_date"], dropna=False)[
+            ["retail_sales_mwh", "total_sources_mwh", "total_energy_losses_mwh"]
+        ]
+        .sum(min_count=1)
+        .reset_index()
+    )
+
+    rates["sales_loss_rate"] = (
+        rates["total_energy_losses_mwh"] / rates["retail_sales_mwh"]
+    ).where(rates["retail_sales_mwh"] > 0)
+    rates["supply_loss_rate"] = (
+        rates["total_energy_losses_mwh"] / rates["total_sources_mwh"]
+    ).where(rates["total_sources_mwh"] > 0)
 
     rates = apply_dtypes(rates)
 
@@ -583,8 +624,9 @@ def combine_sales_and_losses(
         reconciled_sales (pd.DataFrame): output of `reconcile_adjustment_sales`.
         operational_data (pd.DataFrame): EIA-861 operational data for the data year,
             with the columns `report_date`, `utility_id_eia` and
-            `OPERATIONAL_DATA_COLUMNS`. A utility can have more than one record (for
-            example, withheld utilities in more than one NERC region).
+            `OPERATIONAL_DATA_COLUMNS` and `total_sources_mwh`. A utility can have more
+            than one record (for example, withheld utilities in more than one NERC
+            region).
         loss_rates (pd.DataFrame): output of `calculate_most_recent_loss_rates`.
 
     Returns:
@@ -592,8 +634,8 @@ def combine_sales_and_losses(
             sales from the sales table (`sales_mwh`) and the operational data
             (`retail_sales_mwh`), energy furnished or consumed without charge,
             reported losses (`total_energy_losses_mwh`), and,
-            for short-form utilities, `full_form_report_year`, `sales_loss_rate` and
-            `estimated_losses_mwh`.
+            for short-form utilities, `full_form_report_year`, `sales_loss_rate`,
+            `supply_loss_rate` and `estimated_losses_mwh`.
     """
     # sum sales by utility
     utility_sales = (
@@ -641,14 +683,25 @@ def combine_sales_and_losses(
     )
     # full-form utilities use their reported losses, so they don't need a rate
     is_short_form = utility_losses["sales_record_type"] == "short_form"
-    for column in ["full_form_report_year", "sales_loss_rate"]:
+    for column in ["full_form_report_year", "sales_loss_rate", "supply_loss_rate"]:
         utility_losses[column] = utility_losses[column].where(is_short_form)
     # blank sales or a blank rate give blank losses
     utility_losses["estimated_losses_mwh"] = (
         utility_losses["sales_mwh"] * utility_losses["sales_loss_rate"]
     )
+    # losses are checked against all of the electricity a utility handles, rather than
+    # its retail sales, so that utilities that mostly sell for resale aren't reported
     validation.check_loss_ratios_are_plausible(
-        utility_losses[is_short_form], ["sales_loss_rate"], allow_blank=True
+        utility_losses[is_short_form],
+        ["supply_loss_rate"],
+        allow_blank=True,
+        description="short-form utilities",
+    )
+    validation.check_loss_ratios_are_plausible(
+        calculate_loss_rates(operational_data),
+        ["supply_loss_rate"],
+        allow_blank=True,
+        description="full-form utilities",
     )
 
     utility_losses = apply_dtypes(utility_losses)

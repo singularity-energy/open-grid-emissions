@@ -123,17 +123,21 @@ def operational_data():
     In 2023, the data year:
     - Utility 1 reports 500 MWh of retail sales and 40 MWh of losses, and furnishes
       10 MWh and consumes 20 MWh without charge. Every other utility leaves these two
-      columns blank.
+      columns blank. Its total sources (570 MWh) are the sum of these.
     - Utility 2 (a retail marketer) reports 400 MWh of retail sales and leaves its
       losses blank.
-    - Utility 4 (a wholesale marketer with no retail sales) reports 10 MWh of losses.
+    - Utility 4 (a wholesale marketer with no retail sales) reports 10 MWh of losses,
+      on 1,000 MWh of total sources.
     - Utility 5 (a behind-the-meter provider) reports 100 MWh of retail sales and
       leaves its losses blank.
 
-    The short-form utilities (10 to 17) filed the full form in earlier years:
+    The short-form utilities (10 to 17) filed the full form in earlier years. Their
+    loss rates below are their losses divided by their retail sales, and their total
+    sources are their retail sales plus their losses, except for utility 12:
     - Utility 10 reported a 6% loss rate in 2011 and left its losses blank in 2019.
     - Utility 11 reported 8% in 2011 and 5% in 2019.
-    - Utility 12 reported an implausible 50% in 2019.
+    - Utility 12 reported 50% in 2019, but sold most of its 1,000 MWh of total sources
+      for resale, so its losses are only 5% of its sources.
     - Utility 13 never filed the full form.
     - Utility 14 reported 4% in 2019.
     - Utility 15 reported 5% in 2019.
@@ -141,21 +145,21 @@ def operational_data():
     - Utility 17 reported 5% in 2011 and zero losses in 2019.
     """
     records = [
-        (1, "2023-01-01", 500.0, 40.0),
-        (2, "2023-01-01", 400.0, np.nan),
-        (4, "2023-01-01", np.nan, 10.0),
-        (5, "2023-01-01", 100.0, np.nan),
-        (10, "2011-01-01", 100.0, 6.0),
-        (10, "2019-01-01", 100.0, np.nan),
-        (11, "2011-01-01", 100.0, 8.0),
-        (11, "2019-01-01", 100.0, 5.0),
-        (12, "2019-01-01", 100.0, 50.0),
-        (14, "2019-01-01", 100.0, 4.0),
-        (15, "2019-01-01", 100.0, 5.0),
-        (16, "2011-01-01", 100.0, 3.0),
-        (16, "2019-01-01", 100.0, -2.0),
-        (17, "2011-01-01", 100.0, 5.0),
-        (17, "2019-01-01", 100.0, 0.0),
+        (1, "2023-01-01", 500.0, 40.0, 570.0),
+        (2, "2023-01-01", 400.0, np.nan, 400.0),
+        (4, "2023-01-01", np.nan, 10.0, 1000.0),
+        (5, "2023-01-01", 100.0, np.nan, 100.0),
+        (10, "2011-01-01", 100.0, 6.0, 106.0),
+        (10, "2019-01-01", 100.0, np.nan, 100.0),
+        (11, "2011-01-01", 100.0, 8.0, 108.0),
+        (11, "2019-01-01", 100.0, 5.0, 105.0),
+        (12, "2019-01-01", 100.0, 50.0, 1000.0),
+        (14, "2019-01-01", 100.0, 4.0, 104.0),
+        (15, "2019-01-01", 100.0, 5.0, 105.0),
+        (16, "2011-01-01", 100.0, 3.0, 103.0),
+        (16, "2019-01-01", 100.0, -2.0, 98.0),
+        (17, "2011-01-01", 100.0, 5.0, 105.0),
+        (17, "2019-01-01", 100.0, 0.0, 100.0),
     ]
     operational_data = pd.DataFrame(
         records,
@@ -164,6 +168,7 @@ def operational_data():
             "report_date",
             "retail_sales_mwh",
             "total_energy_losses_mwh",
+            "total_sources_mwh",
         ],
     )
     operational_data["report_date"] = pd.to_datetime(operational_data["report_date"])
@@ -323,7 +328,7 @@ def test_reconcile_adjustment_sales_logs_blank_short_form_sales(
 
 
 def test_calculate_most_recent_loss_rates(operational_data):
-    """Each utility's loss rate should come from its most recent year with reported
+    """Each utility's loss rates should come from its most recent year with reported
     losses.
 
     - Years with blank losses are skipped, so utility 10 uses its 2011 rate.
@@ -331,6 +336,8 @@ def test_calculate_most_recent_loss_rates(operational_data):
     - Reported zero losses are a real 0% rate, so utility 17 uses its 2019 rate.
     - Negative losses are clipped to zero, so utility 16 gets a 0% rate in 2019.
     - Utility 13 never reported losses, so it has no rate.
+    - The supply loss rate comes from the same year as the sales loss rate, and is
+      lower for a utility that sells most of its sources for resale (utility 12).
     """
     result = grid_gross_loss.calculate_most_recent_loss_rates(operational_data)
     result = result.set_index("utility_id_eia")
@@ -345,10 +352,39 @@ def test_calculate_most_recent_loss_rates(operational_data):
     assert result.loc[17, "sales_loss_rate"] == 0.0
     assert result.loc[16, "full_form_report_year"] == 2019
     assert result.loc[16, "sales_loss_rate"] == 0.0
+    assert result.loc[16, "supply_loss_rate"] == 0.0
     assert 13 not in result.index
+    # the supply loss rate divides the same losses by total sources
+    assert result.loc[11, "supply_loss_rate"] == pytest.approx(5.0 / 105.0)
+    assert result.loc[12, "sales_loss_rate"] == pytest.approx(0.5)
+    assert result.loc[12, "supply_loss_rate"] == pytest.approx(0.05)
     # utility 1's rate comes from the data year
     assert result.loc[1, "full_form_report_year"] == 2023
     assert result.loc[1, "sales_loss_rate"] == pytest.approx(0.08)
+    assert result.loc[1, "supply_loss_rate"] == pytest.approx(40.0 / 570.0)
+
+
+def test_calculate_loss_rates(operational_data):
+    """Each utility's losses should be divided by its retail sales and by its total
+    sources in each year, with a blank rate when the denominator isn't positive.
+
+    Unlike `calculate_most_recent_loss_rates`, every year is kept and negative losses
+    aren't clipped, so that the checks of full-form utilities see the losses as
+    reported.
+    """
+    result = grid_gross_loss.calculate_loss_rates(operational_data)
+    result = result.set_index(["utility_id_eia", "report_date"])
+
+    utility_1 = result.loc[(1, REPORT_DATE)]
+    assert utility_1["sales_loss_rate"] == pytest.approx(40.0 / 500.0)
+    assert utility_1["supply_loss_rate"] == pytest.approx(40.0 / 570.0)
+    # utility 4 has no retail sales, so only its supply loss rate has a value
+    utility_4 = result.loc[(4, REPORT_DATE)]
+    assert pd.isna(utility_4["sales_loss_rate"])
+    assert utility_4["supply_loss_rate"] == pytest.approx(0.01)
+    # utility 16's negative losses in 2019 are kept
+    utility_16 = result.loc[(16, pd.Timestamp("2019-01-01"))]
+    assert utility_16["supply_loss_rate"] == pytest.approx(-2.0 / 98.0)
 
 
 def test_combine_sales_and_losses_estimates_short_form_losses(
@@ -407,19 +443,62 @@ def test_combine_sales_and_losses_keeps_behind_the_meter_operational_data(
     assert result.loc[5, "retail_sales_mwh"] == 100.0
 
 
-def test_combine_sales_and_losses_warns_about_implausible_rates(
+def test_combine_sales_and_losses_warns_about_implausible_short_form_rates(
     sales, short_form, operational_data, caplog
 ):
-    """A very high carried-forward rate should be used as reported, with a warning.
+    """A short-form utility whose losses were an implausible share of its total sources
+    should be reported in a warning, but its rate should still be used.
 
     High rates aren't capped, but they can add a lot of estimated losses for a small
-    utility, so they should be visible in the logs.
+    utility, so they should be visible in the logs. Rates are checked against total
+    sources rather than retail sales, so that a utility that sells most of its sources
+    for resale isn't reported: utility 12's losses are 50% of its retail sales, but
+    only 5% of its sources.
     """
     with caplog.at_level(logging.WARNING):
         combine(sales, short_form, operational_data)
+    # no short-form utility is reported
+    assert "short-form utilities have a supply_loss_rate" not in caplog.text
 
-    # only utility 12 is outside the plausible range (blank rates aren't reported)
-    assert "1 records have a sales_loss_rate outside the range 0% to 20%" in caplog.text
+    # utility 12's losses become a third of its sources
+    is_utility_12 = operational_data["utility_id_eia"] == 12
+    operational_data.loc[is_utility_12, "total_sources_mwh"] = 150.0
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        result = combine(sales, short_form, operational_data)
+    assert (
+        "1 short-form utilities have a supply_loss_rate outside the range 0% to 20%"
+        in caplog.text
+    )
+    # the rate is still used to estimate utility 12's losses
+    utility_12 = result[result["utility_id_eia"] == 12].iloc[0]
+    assert utility_12["estimated_losses_mwh"] == pytest.approx(
+        utility_12["sales_mwh"] * 0.5
+    )
+
+
+def test_combine_sales_and_losses_warns_about_implausible_full_form_losses(
+    sales, short_form, operational_data, caplog
+):
+    """A full-form utility whose reported losses are an implausible share of its total
+    sources should be reported in a warning, so that reporting errors in the losses
+    that go into grid gross loss are visible.
+    """
+    with caplog.at_level(logging.WARNING):
+        combine(sales, short_form, operational_data)
+    # no full-form utility is reported (utility 1's losses are 7% of its sources)
+    assert "full-form utilities have a supply_loss_rate" not in caplog.text
+
+    # utility 1's 40 MWh of losses become 40% of its sources
+    is_utility_1 = operational_data["utility_id_eia"] == 1
+    operational_data.loc[is_utility_1, "total_sources_mwh"] = 100.0
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        combine(sales, short_form, operational_data)
+    assert (
+        "1 full-form utilities have a supply_loss_rate outside the range 0% to 20%"
+        in caplog.text
+    )
 
 
 def test_combine_sales_and_losses_warns_about_retail_sales_mismatch(
