@@ -371,6 +371,7 @@ def results(tmp_path, monkeypatch):
         plant_primary_fuel=["NG", "SUN"],
         fuel_category=["natural_gas", "solar"],
         nerc_region=["TRE", "WECC"],
+        egrid_subregion=["ERCT", "AZNM"],
     ).to_csv(plant_folder / "plant_static_attributes.csv", index=False)
     # monthly subplant data: plant 1 has a gas subplant that runs in January and June
     # and a solar subplant that runs in June, and plant 2 is solar
@@ -781,6 +782,9 @@ def test_plant_attributes_use_oge_then_eia860(results):
     assert plants.loc[1, "SECTOR"] == "IPP Non-CHP"
     assert plants.loc[2, "SECTOR"] == "Electric Utility"
     assert plants.loc[1, "NERC"] == "TRE"
+    # the eGRID subregion comes from OGE's plant attributes, with eGRID's name
+    assert plants.loc[1, "SUBRGN"] == "ERCT"
+    assert plants.loc[2, "SRNAME"] == "WECC Southwest"
     assert plants.loc[1, "FIPSST"] == "48"
     assert plants.loc[1, "FIPSCNTY"] == "453"
 
@@ -1203,6 +1207,26 @@ def test_build_region_table_nerc_regions(results):
     assert regions.loc["TRE", "NRNOXOZ"] == 8.0 / 2000
 
 
+def test_build_region_table_egrid_subregions(results):
+    """The eGRID subregion sheet should sum OGE's subplant results by each plant's eGRID
+    subregion in the plant static attributes, the same way the NERC region sheet sums
+    them by NERC region.
+
+    - Subregions are sorted by acronym and have eGRID's names.
+    - Generation, fuel groups, masses in tons and ozone season values are summed from
+      the subplants of each subregion's plants.
+    """
+    regions = output_egrid_file.build_region_table(2024, "2024/", "SRL")
+    assert list(regions["SUBRGN"]) == ["AZNM", "ERCT"]
+    assert list(regions["SRNAME"]) == ["WECC Southwest", "ERCOT All"]
+    regions = regions.set_index("SUBRGN")
+    assert regions.loc["ERCT", "SRNGENAN"] == 1030.0
+    assert regions.loc["ERCT", "SRGENAGS"] == 1000.0
+    assert regions.loc["AZNM", "SRGENASO"] == 500.0
+    assert regions.loc["ERCT", "SRCO2AN"] == 5.0
+    assert regions.loc["ERCT", "SRNOXOZ"] == 8.0 / 2000
+
+
 def test_build_region_table_historical_region_name(results):
     """Historical NERC regions should have eGRID's names.
 
@@ -1305,8 +1329,7 @@ def test_egrid_tables_have_every_column(results):
     assert len(tables["GEN"]) == 2
     assert list(tables["ST"]["PSTATABB"]) == ["AZ", "TX"]
     assert list(tables["NRL"]["NERC"]) == ["TRE", "WECC"]
-    # the eGRID subregion sheet is not filled yet
-    assert tables["SRL"].empty
+    assert list(tables["SRL"]["SUBRGN"]) == ["AZNM", "ERCT"]
     assert list(tables["GGL"]["REGION"]) == ["Eastern", "Maui", "U.S."]
     # the plant sheet counts each plant's units and generators
     plants = tables["PLNT"].set_index("ORISPL")
@@ -1319,9 +1342,10 @@ def test_egrid_tables_have_every_column(results):
     assert list(tables["ST"]["STNAMEPCAP"]) == [50.0, 100.0]
     assert list(tables["BA"]["BANAMEPCAP"]) == [100.0, 50.0]
     assert list(tables["NRL"]["NRNAMEPCAP"]) == [100.0, 50.0]
+    assert list(tables["SRL"]["SRNAMEPCAP"]) == [50.0, 100.0]
     assert list(tables["US"]["USNAMEPCAP"]) == [150.0]
     # columns that OGE does not calculate are blank
-    assert tables["PLNT"]["SUBRGN"].isna().all()
+    assert tables["GEN"]["GENERSRC"].isna().all()
 
 
 def test_convert_to_metric():
@@ -1363,8 +1387,11 @@ def test_write_egrid_files(results):
         codes = [code for code, _, _ in columns]
         # filled columns are colored by category and blank columns are grayed out
         filled = worksheet.cell(1, codes.index("PLNGENAN") + 1)
-        blank = worksheet.cell(1, codes.index("SUBRGN") + 1)
         assert filled.fill.fgColor.rgb == "FFF2DCDB"
+        generator_codes = [
+            code for code, _, _ in get_egrid_columns("GEN", 2024, metric)
+        ]
+        blank = workbook["GEN24"].cell(1, generator_codes.index("GENERSRC") + 1)
         assert blank.font.color.rgb == "FFA6A6A6"
         # Hg is blank where it is incomplete, but OGE calculates it
         hg = worksheet.cell(1, codes.index("PLHGAN") + 1)
@@ -1436,6 +1463,11 @@ def test_describe_sheets():
 
 
 def test_sheets_filter_on_column_codes(results):
+    # no plant has an eGRID subregion, so the eGRID subregion sheet has no rows
+    attributes_path = results / "2024/plant_data/plant_static_attributes.csv"
+    attributes = pd.read_csv(attributes_path)
+    attributes["egrid_subregion"] = pd.NA
+    attributes.to_csv(attributes_path, index=False)
     output_egrid_file.write_egrid_files(2024, "2024/")
     workbook = openpyxl.load_workbook(results / "2024/eGRID/oge_egrid2024_data.xlsx")
     columns = get_egrid_columns("PLNT", 2024)
@@ -1681,7 +1713,8 @@ def nonbaseload_tables():
       would make BA1's rates obviously wrong if they were counted.
     - Plant 4 (AZ, BA2) is solar, with no factor, so BA2 and AZ have no nonbaseload
       plants.
-    - Plant 5 has no state, BA or NERC region, so it is only counted in the U.S.
+    - Plant 5 has no state, BA, eGRID subregion or NERC region, so it is only counted
+      in the U.S.
     """
     plants = pd.DataFrame(
         {
@@ -1689,6 +1722,7 @@ def nonbaseload_tables():
             "PSTATABB": ["TX", "TX", "TX", "AZ", None],
             "BACODE": ["BA1", "BA1", "BA1", "BA2", None],
             "NERC": ["TRE", "TRE", "TRE", "WECC", None],
+            "SUBRGN": ["ERCT", "ERCT", "ERCT", "AZNM", None],
             "PLFUELCT": ["COAL", "GAS", "NUCLEAR", "SOLAR", "GAS"],
             "NBFACTOR": [0.5, 1.0, np.nan, np.nan, 1.0],
             "PLNGENAN": [1000.0, 100.0, 1_000_000.0, 500.0, 10.0],
@@ -1707,6 +1741,7 @@ def nonbaseload_tables():
         "PLNT": plants,
         "ST": pd.DataFrame({"PSTATABB": ["AZ", "TX"]}),
         "BA": pd.DataFrame({"BACODE": ["BA1", "BA2"]}),
+        "SRL": pd.DataFrame({"SUBRGN": ["AZNM", "ERCT"]}),
         "NRL": pd.DataFrame({"NERC": ["TRE", "WECC"]}),
         "US": pd.DataFrame({"YEAR": [2024]}),
     }
@@ -1764,8 +1799,9 @@ def test_regional_nonbaseload_values(nonbaseload_tables):
     assert ba.loc["BA1", nonbaseload_mix].sum() == pytest.approx(1.0)
     # BA2 only has a solar plant, so it has no nonbaseload values
     assert ba.loc["BA2", ["BANGENNB", "BANBCO2", "BANBGNSO", "BANBSOPR"]].isna().all()
-    # states and NERC regions are summed the same way
+    # states, eGRID subregions and NERC regions are summed the same way
     assert tables["ST"].set_index("PSTATABB").loc["TX", "STNGENNB"] == 600.0
+    assert tables["SRL"].set_index("SUBRGN").loc["ERCT", "SRNGENNB"] == 600.0
     assert tables["NRL"].set_index("NERC").loc["TRE", "NRNGENNB"] == 600.0
     # the U.S. includes the plant without a region
     us = tables["US"].iloc[0]

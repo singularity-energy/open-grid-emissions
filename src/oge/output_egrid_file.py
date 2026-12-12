@@ -43,6 +43,7 @@ from oge.helpers import assign_fuel_category_to_esc
 from oge.load_data import (
     load_ba_reference,
     load_campd_facility,
+    load_egrid_subregion_crosswalk,
     load_pudl_table,
     load_raw_eia860_stack_heights,
     load_unit_to_boiler_associations,
@@ -304,6 +305,8 @@ PLANT_DATA_SOURCES = {
     "BANAME": "ba_name",
     "BACODE": "ba_code",
     "NERC": "nerc_region",
+    "SUBRGN": "egrid_subregion",
+    "SRNAME": "egrid_subregion_name",
     "FIPSST": "state_id_fips",
     "FIPSCNTY": "county_id_fips",
     "CNTYNAME": "county",
@@ -435,9 +438,15 @@ NERC_REGION_NAMES = {
 # power sector results do, and has no identifying column
 REGION_ATTRIBUTES = {
     "ST": ("state", "PSTATABB"),
-    "NRL": ("nerc_region", "NERC"),
     "BA": ("ba_code", "BACODE"),
+    "SRL": ("egrid_subregion", "SUBRGN"),
+    "NRL": ("nerc_region", "NERC"),
     "US": ("ba_code", None),
+}
+# column of the plant sheet that identifies each plant's region on each regional sheet
+# other than the U.S., which has every plant
+REGION_KEYS = {
+    sheet: code for sheet, (_, code) in REGION_ATTRIBUTES.items() if code is not None
 }
 # eGRID's code for the plant primary fuel category (PLFUELCT) of each eGRID fuel
 # category
@@ -460,10 +469,10 @@ PUMPED_STORAGE_PRIME_MOVER = "PS"
 ADJUSTED_POLLUTANTS = ["nox", "so2", "co2", "ch4", "n2o", "co2e"]
 
 # eGRID fuel group (or "total"), column and season of each data column of the state,
-# BA, NERC region and U.S. sheets that holds the same quantity, keyed by the code
-# without the sheet's prefix. A fuel group sums the subplants whose primary fuel is in
-# its fuel categories in EGRID_FUEL_GROUPS, so that regional values describe fleets,
-# and the ozone season sums May to September from the monthly data
+# BA, eGRID subregion, NERC region and U.S. sheets that holds the same quantity, keyed
+# by the code without the sheet's prefix. A fuel group sums the subplants whose primary
+# fuel is in its fuel categories in EGRID_FUEL_GROUPS, so that regional values describe
+# fleets, and the ozone season sums May to September from the monthly data
 REGION_DATA_SOURCES = {
     "HTIAN": ("combustion", "fuel_consumed_for_electricity_mmbtu", "annual"),
     "HTIOZ": ("combustion", "fuel_consumed_for_electricity_mmbtu", "ozone"),
@@ -543,8 +552,6 @@ def write_egrid_files(year: int, path_prefix: str, skip_outputs: bool = False):
 def build_egrid_tables(year: int, path_prefix: str) -> dict[str, pd.DataFrame]:
     """Builds each sheet of the eGRID data file in U.S. units from OGE's annual results
     and intermediate outputs.
-
-    Sheets that OGE does not calculate yet have no rows.
 
     Args:
         year (int): data year.
@@ -1015,7 +1022,15 @@ def build_plant_table(year: int, path_prefix: str) -> pd.DataFrame:
             "longitude",
             "plant_primary_fuel",
             "nerc_region",
+            "egrid_subregion",
         ],
+        dtype={"egrid_subregion": "string"},
+    )
+    plant_attributes = plant_attributes.merge(
+        load_egrid_subregion_names(),
+        on="egrid_subregion",
+        how="left",
+        validate="m:1",
     )
     # eGRID's fuel category of each plant's primary fuel
     plant_attributes = assign_fuel_category_to_esc(
@@ -1553,6 +1568,17 @@ def load_eia860_plant_attributes(year: int) -> pd.DataFrame:
     return plants.drop(columns="sector_id_eia")
 
 
+def load_egrid_subregion_names() -> pd.DataFrame:
+    """Loads the name of each eGRID subregion.
+
+    Returns:
+        pd.DataFrame: egrid_subregion and egrid_subregion_name of each subregion.
+    """
+    return load_egrid_subregion_crosswalk("egrid_nerc_subregions.csv")[
+        ["egrid_subregion", "egrid_subregion_name"]
+    ]
+
+
 def add_adjustment_values(plants: pd.DataFrame) -> pd.DataFrame:
     """Adds the biomass and CHP adjustment values and flags of each plant, from OGE's
     unadjusted and adjusted values.
@@ -1644,9 +1670,9 @@ def add_chp_values(plants: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_region_table(year: int, path_prefix: str, sheet: str) -> pd.DataFrame:
-    """Builds the state, BA, NERC region or U.S. sheet of the eGRID data file by summing
-    OGE's monthly subplant results to each plant's region in OGE's plant static
-    attributes, including the emission rates by fuel type.
+    """Builds the state, BA, eGRID subregion, NERC region or U.S. sheet of the eGRID data
+    file by summing OGE's monthly subplant results to each plant's region in OGE's plant
+    static attributes, including the emission rates by fuel type.
 
     Subplants are summed by eGRID's fuel category of their primary fuel, so that the
     fuel columns describe fleets of subplants, as in OGE's power sector results, and
@@ -1662,13 +1688,13 @@ def build_region_table(year: int, path_prefix: str, sheet: str) -> pd.DataFrame:
     Args:
         year (int): data year.
         path_prefix (str): prefix of the results folder of the year, e.g. "2024/".
-        sheet (str): "ST", "BA", "NRL" or "US".
+        sheet (str): "ST", "BA", "SRL", "NRL" or "US".
 
     Returns:
         pd.DataFrame: one row for each region with plants in OGE's results, in U.S.
             units, with the year, the region's identifying columns (the state
-            abbreviation and FIPS code, the BA code and name, or the NERC region
-            acronym and name) and the columns of `REGION_DATA_SOURCES`.
+            abbreviation and FIPS code, the BA code and name, or the eGRID subregion or
+            NERC region acronym and name) and the columns of `REGION_DATA_SOURCES`.
     """
     attribute, code = REGION_ATTRIBUTES[sheet]
     data_columns = list(
@@ -1763,6 +1789,15 @@ def build_region_table(year: int, path_prefix: str, sheet: str) -> pd.DataFrame:
             validate="1:1",
         )
         table = table.sort_values("BANAME").reset_index(drop=True)
+    elif sheet == "SRL":
+        table = table.merge(
+            load_egrid_subregion_names().rename(
+                columns={"egrid_subregion": "SUBRGN", "egrid_subregion_name": "SRNAME"}
+            ),
+            on="SUBRGN",
+            how="left",
+            validate="1:1",
+        )
     elif sheet == "NRL":
         table["NERCNAME"] = table["NERC"].map(NERC_REGION_NAMES)
         if table["NERCNAME"].isna().any():
@@ -1898,19 +1933,20 @@ def build_grid_gross_loss_table(year: int, path_prefix: str) -> pd.DataFrame:
 
 
 def add_regional_capacity(tables: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
-    """Fills the nameplate capacity of the state, BA, NERC region and U.S. sheets with
-    the sum of the nameplate capacity of their plants on the plant sheet.
+    """Fills the nameplate capacity of the state, BA, eGRID subregion, NERC region and
+    U.S. sheets with the sum of the nameplate capacity of their plants on the plant
+    sheet.
 
     Args:
         tables (dict[str, pd.DataFrame]): tables of the sheets, including PLNT, ST, BA,
-            NRL and US.
+            SRL, NRL and US.
 
     Returns:
         dict[str, pd.DataFrame]: the tables, with the regional sheets' capacity.
     """
     tables = tables.copy()
     plants = tables["PLNT"]
-    for sheet, key in [("ST", "PSTATABB"), ("BA", "BACODE"), ("NRL", "NERC")]:
+    for sheet, key in REGION_KEYS.items():
         capacity = plants.groupby(key)["NAMEPCAP"].sum(min_count=1)
         tables[sheet] = tables[sheet].assign(
             **{f"{REGION_SHEETS[sheet][0]}NAMEPCAP": tables[sheet][key].map(capacity)}
@@ -1923,8 +1959,8 @@ def add_regional_nonbaseload_values(
     tables: dict[str, pd.DataFrame], year: int
 ) -> dict[str, pd.DataFrame]:
     """Fills the nonbaseload generation, output emission rates, generation by fuel type
-    and resource mix of the state, BA, NERC region and U.S. sheets from the plants on
-    the plant sheet, as in eGRID.
+    and resource mix of the state, BA, eGRID subregion, NERC region and U.S. sheets from
+    the plants on the plant sheet, as in eGRID.
 
     Each plant's nonbaseload generation and emissions are its annual and ozone season
     values times its nonbaseload factor. A region's nonbaseload rates divide the sum of
@@ -1936,7 +1972,7 @@ def add_regional_nonbaseload_values(
 
     Args:
         tables (dict[str, pd.DataFrame]): tables of the sheets, including PLNT, ST, BA,
-            NRL and US, with the plant sheet's masses in the units of its columns.
+            SRL, NRL and US, with the plant sheet's masses in the units of its columns.
         year (int): data year.
 
     Returns:
@@ -1962,8 +1998,9 @@ def add_regional_nonbaseload_values(
             for category, generation_code in NONBASELOAD_GENERATION_CODES.items()
         }
     )
-    for sheet, key in [("ST", "PSTATABB"), ("BA", "BACODE"), ("NRL", "NERC")]:
-        # plants without a state, BA or NERC region are only counted in the U.S.
+    for sheet, key in REGION_KEYS.items():
+        # plants without a state, BA, eGRID subregion or NERC region are only counted
+        # in the U.S.
         values = calculate_nonbaseload_values(
             nonbaseload.groupby(plants[key], dropna=True).sum(min_count=1)
         )
