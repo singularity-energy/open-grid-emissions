@@ -39,3 +39,30 @@ plant_id_eia,plant_name_eia,state,egrid_subregion,source
 65821,Honey Creek Solar,IN,RFCW,egrid2023
 10698,"Graphic Packaging International, Inc.",MI,RFCM,egrid2023
 66095,"Cortez Solar 1, LLC",CO,RMPA,egrid2023
+69744,"Altamont Road Solar, LLC",NY,NYUP,oge
+69326,NL IL - Piatt 2 - West CSG,IL,SRMW,oge
+67391,KE73,DE,RFCE,oge
+68801,Kingman Energy Storage,AZ,AZNM,oge
+69264,CFF Rice Mill Solar Plant,CA,CAMX,oge
+70121,Fort Morgan Solar,CO,RMPA,oge
+66995,Popple Creek (Clark 1),WI,MROW,oge
+67055,Ogema,WI,MROW,oge
+70122,Yuma Solar,CO,RMPA,oge
+68729,XNA (NW AR Natnl Airport),AR,SPSO,oge
+68713,Rich Mountain Electric Cooperative,AR,SPSO,oge
+68718,Southwest Arkansas Electric,AR,SPSO,oge
+68688,Arkansas Valley,AR,SPSO,oge
+66133,"Bartonsville Energy Facility, LLC",VA,RFCW,oge
+68881,NL IL - Kendall,IL,SRMW,oge
+70124,Alliance Solar,NE,RMPA,oge
+70127,Gering Solar,NE,RMPA,oge
+70129,Sidney Solar,NE,RMPA,oge
+70358,VS Hemingford NE Solar LLC,NE,RMPA,oge
+59759,Glades Pike Generation Plant,PA,RFCE,oge
+68608,Western Berks,PA,RFCE,oge
+68803,Westtown School Solar,PA,RFCE,oge
+69235,Blairs Valley Solar Project,PA,RFCW,oge
+66276,Blake Solar Plant,WV,RFCW,oge
+67018,Wild Springs,SD,MROW,oge
+67898,Escape Solar Plant,NV,AZNM,oge
+67591,NV - Nokomis - CHI,NV,AZNM,oge

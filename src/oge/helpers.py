@@ -1131,7 +1131,8 @@ def add_plant_egrid_subregion(df: pd.DataFrame, year: int) -> pd.DataFrame:
     The transmission or distribution system owner ID and utility ID are taken from the
     plant's EIA-860 record for the current year, chosen the same way as the NERC
     region. As in eGRID, plants that the crosswalks do not cover are left without a
-    subregion, and are mapped by adding rows to the crosswalks by hand.
+    subregion, and are mapped by adding rows to the crosswalks by hand, with
+    notebooks/manual_data/update_egrid_subregion_crosswalks.ipynb.
 
     Args:
         df (pd.DataFrame): table with 'plant_id_eia', 'state', 'ba_code' and
@@ -1238,8 +1239,9 @@ def add_plant_egrid_subregion(df: pd.DataFrame, year: int) -> pd.DataFrame:
         missing = df[df["egrid_subregion"].isna()]
         logger.warning(
             f"{len(missing)} plants are missing an eGRID subregion and need to be "
-            "added to the crosswalks in reference_tables/egrid_subregions. Plants by "
-            f"BA: {missing['ba_code'].value_counts().to_dict()}"
+            "added to the crosswalks with notebooks/manual_data/"
+            "update_egrid_subregion_crosswalks.ipynb. Plants by BA: "
+            f"{missing['ba_code'].value_counts().to_dict()}"
         )
     return df
 
