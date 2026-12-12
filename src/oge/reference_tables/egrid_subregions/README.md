@@ -7,7 +7,8 @@ copies of the static tables EPA used in eGRID2023 production, from
 `5455d98` (2025-01-14). The repository is released under the MIT License.
 
 As in EPA's process, plants that the tables do not cover are mapped by adding rows to
-the tables by hand. Each crosswalk has a `source` column that records where a row came
+the tables by hand. `notebooks/manual_data/update_egrid_subregion_crosswalks.ipynb`
+lists these plants for a given year and drafts their rows. Each crosswalk has a `source` column that records where a row came
 from: `egrid2023` for rows from EPA's files, and `oge` for rows added by OGE.
 `egrid_nerc_subregions.csv` lists the subregion names and has no `source` column.
 
