@@ -265,11 +265,14 @@ def main(args):
     plant_attributes = helpers.create_plant_attributes_table(
         cems, eia923_allocated, year, primary_fuel_table
     )
+    # plants on small isolated grids in Alaska and Hawaii have no interconnection, and
+    # add_plant_interconnection already logs any other plant without one
     validation.test_for_missing_values(
         plant_attributes,
         skip_cols=[
             "plant_retirement_date",
             "plant_storage_category",
+            "interconnection",
         ],
     )
 

@@ -509,6 +509,19 @@ def test_assign_hawaii_island_ba(hawaii_plant_ba, caplog):
     assert placement_messages[0].endswith("[8]")
 
 
+def test_assign_hawaii_island_ba_requires_island_counties(hawaii_plant_ba, monkeypatch):
+    """An island without a county in the island table should raise an error.
+
+    Otherwise the blank county would count as a single-island county, and every
+    Hawaii plant without coordinates or a county would be placed on that island.
+    """
+    islands = helpers.load_data.load_hawaii_island_ba()
+    islands.loc[islands["island"] == "Kauai", "county"] = pd.NA
+    monkeypatch.setattr(helpers.load_data, "load_hawaii_island_ba", lambda: islands)
+    with pytest.raises(ValueError, match="Kauai"):
+        helpers.assign_hawaii_island_ba(hawaii_plant_ba)
+
+
 def test_hawaii_island_bas_are_in_ba_reference():
     """Every island BA should be in the BA reference table, and every island BA
     except the miscellaneous one (HIMS, for Molokai and Lanai) should have the island's
@@ -524,7 +537,7 @@ def test_hawaii_island_boxes_do_not_overlap():
     """No two islands' bounding boxes should overlap, so each plant with coordinates
     is placed on at most one island."""
     islands = load_data.load_hawaii_island_ba()
-    pairs = islands.merge(islands, how="cross", suffixes=("_a", "_b"))
+    pairs = islands.merge(islands, how="cross", suffixes=("_a", "_b"), validate="m:m")
     pairs = pairs[pairs["island_a"] < pairs["island_b"]]
     overlap = (
         (pairs["latitude_min_a"] <= pairs["latitude_max_b"])

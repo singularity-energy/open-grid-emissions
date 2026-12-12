@@ -842,8 +842,9 @@ def assign_hawaii_island_ba(plant_ba: pd.DataFrame) -> pd.DataFrame:
         is_hawaii, ["plant_id_eia", "county", "latitude", "longitude"]
     ]
 
-    # find the island whose bounding box contains each plant's coordinates
-    on_island = hawaii_plants.merge(islands, how="cross")
+    # find the island whose bounding box contains each plant's coordinates, by pairing
+    # every plant with every island
+    on_island = hawaii_plants.merge(islands, how="cross", validate="m:m")
     on_island = on_island[
         on_island["latitude"].between(
             on_island["latitude_min"], on_island["latitude_max"]
@@ -861,8 +862,16 @@ def assign_hawaii_island_ba(plant_ba: pd.DataFrame) -> pd.DataFrame:
     island_ba = on_island.set_index("plant_id_eia")["ba_code"]
 
     # for plants without an island, use the BA of their county where the county is a
-    # single island
-    single_island_counties = islands.groupby("county").filter(lambda g: len(g) == 1)
+    # single island. An island without a county would count as a single-island county,
+    # and place every plant without a county on it
+    if islands["county"].isna().any():
+        raise ValueError(
+            "Every island in hawaii_island_ba.csv must have a county: "
+            f"{islands.loc[islands['county'].isna(), 'island'].tolist()}"
+        )
+    single_island_counties = islands.groupby("county", dropna=False).filter(
+        lambda g: len(g) == 1
+    )
     county_ba = single_island_counties.set_index("county")["ba_code"]
     hawaii_ba = hawaii_plants["plant_id_eia"].map(island_ba)
     hawaii_ba = hawaii_ba.fillna(hawaii_plants["county"].map(county_ba))
@@ -1077,8 +1086,12 @@ def assign_alaska_interconnection(df: pd.DataFrame, year: int) -> pd.DataFrame:
     # didn't report transmission owners before 2007
     plant_utilities = plant_utilities.sort_values(["plant_id_eia", "report_date"])
     for col in ["transmission_distribution_owner_name", "utility_name_eia"]:
-        plant_utilities[col] = plant_utilities.groupby("plant_id_eia")[col].bfill()
-        plant_utilities[col] = plant_utilities.groupby("plant_id_eia")[col].ffill()
+        plant_utilities[col] = plant_utilities.groupby("plant_id_eia", dropna=False)[
+            col
+        ].bfill()
+        plant_utilities[col] = plant_utilities.groupby("plant_id_eia", dropna=False)[
+            col
+        ].ffill()
 
     # keep the most recent record up to the current year
     plant_utilities = plant_utilities[plant_utilities["report_date"].dt.year <= year]
