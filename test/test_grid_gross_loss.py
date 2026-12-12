@@ -226,7 +226,7 @@ def test_withheld_utility_records_are_summed(sales, short_form, operational_data
     loss_rates = grid_gross_loss.calculate_most_recent_loss_rates(operational_data)
     loss_rates = loss_rates.set_index("utility_id_eia")
     # 5 MWh of losses on 300 MWh of retail sales
-    assert loss_rates.loc[88888, "loss_rate"] == pytest.approx(5.0 / 300.0)
+    assert loss_rates.loc[88888, "sales_loss_rate"] == pytest.approx(5.0 / 300.0)
 
     result = combine(sales, short_form, operational_data)
     withheld_result = result[result["utility_id_eia"] == 88888]
@@ -336,19 +336,19 @@ def test_calculate_most_recent_loss_rates(operational_data):
     result = result.set_index("utility_id_eia")
 
     assert result.loc[10, "full_form_report_year"] == 2011
-    assert result.loc[10, "loss_rate"] == pytest.approx(0.06)
+    assert result.loc[10, "sales_loss_rate"] == pytest.approx(0.06)
     assert result.loc[11, "full_form_report_year"] == 2019
-    assert result.loc[11, "loss_rate"] == pytest.approx(0.05)
+    assert result.loc[11, "sales_loss_rate"] == pytest.approx(0.05)
     assert result.loc[14, "full_form_report_year"] == 2019
-    assert result.loc[14, "loss_rate"] == pytest.approx(0.04)
+    assert result.loc[14, "sales_loss_rate"] == pytest.approx(0.04)
     assert result.loc[17, "full_form_report_year"] == 2019
-    assert result.loc[17, "loss_rate"] == 0.0
+    assert result.loc[17, "sales_loss_rate"] == 0.0
     assert result.loc[16, "full_form_report_year"] == 2019
-    assert result.loc[16, "loss_rate"] == 0.0
+    assert result.loc[16, "sales_loss_rate"] == 0.0
     assert 13 not in result.index
     # utility 1's rate comes from the data year
     assert result.loc[1, "full_form_report_year"] == 2023
-    assert result.loc[1, "loss_rate"] == pytest.approx(0.08)
+    assert result.loc[1, "sales_loss_rate"] == pytest.approx(0.08)
 
 
 def test_combine_sales_and_losses_estimates_short_form_losses(
@@ -367,12 +367,12 @@ def test_combine_sales_and_losses_estimates_short_form_losses(
     assert result.loc[10, "estimated_losses_mwh"] == pytest.approx(60.0)
     assert result.loc[12, "estimated_losses_mwh"] == pytest.approx(500.0)
     assert result.loc[17, "estimated_losses_mwh"] == 0.0
-    assert pd.isna(result.loc[13, "loss_rate"])
+    assert pd.isna(result.loc[13, "sales_loss_rate"])
     assert pd.isna(result.loc[13, "estimated_losses_mwh"])
     assert pd.isna(result.loc[15, "estimated_losses_mwh"])
     # full-form utilities use their reported losses, not a rate
     assert result.loc[1, "total_energy_losses_mwh"] == 40.0
-    assert pd.isna(result.loc[1, "loss_rate"])
+    assert pd.isna(result.loc[1, "sales_loss_rate"])
     assert pd.isna(result.loc[1, "estimated_losses_mwh"])
     # the wholesale marketer is kept, as a full-form entity
     assert result.loc[4, "total_energy_losses_mwh"] == 10.0
@@ -419,7 +419,7 @@ def test_combine_sales_and_losses_warns_about_implausible_rates(
         combine(sales, short_form, operational_data)
 
     # only utility 12 is outside the plausible range (blank rates aren't reported)
-    assert "1 records have a loss_rate outside the range 0% to 20%" in caplog.text
+    assert "1 records have a sales_loss_rate outside the range 0% to 20%" in caplog.text
 
 
 def test_combine_sales_and_losses_warns_about_retail_sales_mismatch(
@@ -1154,7 +1154,7 @@ def test_allocate_utility_losses_to_interconnections(utility_interconnection):
     utility_losses["report_date"] = REPORT_DATE
     utility_losses["consumed_by_respondent_without_charge_mwh"] = np.nan
     utility_losses["full_form_report_year"] = pd.NA
-    utility_losses["loss_rate"] = np.nan
+    utility_losses["sales_loss_rate"] = np.nan
     utility_losses = apply_dtypes(utility_losses)
 
     operational_data = apply_dtypes(

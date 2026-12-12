@@ -533,7 +533,7 @@ def calculate_most_recent_loss_rates(
 
     Returns:
         pd.DataFrame: one record per utility, with the columns `utility_id_eia`,
-            `full_form_report_year` and `loss_rate`.
+            `full_form_report_year` and `sales_loss_rate`.
     """
     # sum each utility's records in each year, since withheld utilities (88888) have
     # more than one record (one for each NERC region)
@@ -549,15 +549,17 @@ def calculate_most_recent_loss_rates(
     rates = rates[
         (rates["retail_sales_mwh"] > 0) & rates["total_energy_losses_mwh"].notna()
     ]
-    rates["loss_rate"] = rates["total_energy_losses_mwh"] / rates["retail_sales_mwh"]
+    rates["sales_loss_rate"] = (
+        rates["total_energy_losses_mwh"] / rates["retail_sales_mwh"]
+    )
     # losses can't be negative
-    rates["loss_rate"] = rates["loss_rate"].clip(lower=0)
+    rates["sales_loss_rate"] = rates["sales_loss_rate"].clip(lower=0)
 
     # keep each utility's most recent year
     rates = rates.sort_values("report_date")
     rates = rates.drop_duplicates(subset="utility_id_eia", keep="last")
     rates["full_form_report_year"] = rates["report_date"].dt.year
-    rates = rates[["utility_id_eia", "full_form_report_year", "loss_rate"]]
+    rates = rates[["utility_id_eia", "full_form_report_year", "sales_loss_rate"]]
 
     rates = apply_dtypes(rates)
 
@@ -590,7 +592,7 @@ def combine_sales_and_losses(
             sales from the sales table (`sales_mwh`) and the operational data
             (`retail_sales_mwh`), energy furnished or consumed without charge,
             reported losses (`total_energy_losses_mwh`), and,
-            for short-form utilities, `full_form_report_year`, `loss_rate` and
+            for short-form utilities, `full_form_report_year`, `sales_loss_rate` and
             `estimated_losses_mwh`.
     """
     # sum sales by utility
@@ -639,14 +641,14 @@ def combine_sales_and_losses(
     )
     # full-form utilities use their reported losses, so they don't need a rate
     is_short_form = utility_losses["sales_record_type"] == "short_form"
-    for column in ["full_form_report_year", "loss_rate"]:
+    for column in ["full_form_report_year", "sales_loss_rate"]:
         utility_losses[column] = utility_losses[column].where(is_short_form)
     # blank sales or a blank rate give blank losses
     utility_losses["estimated_losses_mwh"] = (
-        utility_losses["sales_mwh"] * utility_losses["loss_rate"]
+        utility_losses["sales_mwh"] * utility_losses["sales_loss_rate"]
     )
     validation.check_loss_ratios_are_plausible(
-        utility_losses[is_short_form], ["loss_rate"], allow_blank=True
+        utility_losses[is_short_form], ["sales_loss_rate"], allow_blank=True
     )
 
     utility_losses = apply_dtypes(utility_losses)
@@ -848,7 +850,7 @@ def calculate_interconnection_totals(
     )
     utility_losses["short_form_sales_without_loss_rate_mwh"] = utility_losses[
         "sales_mwh"
-    ].where(is_short_form & utility_losses["loss_rate"].isna())
+    ].where(is_short_form & utility_losses["sales_loss_rate"].isna())
     utility_losses["behind_the_meter_sales_mwh"] = utility_losses["sales_mwh"].where(
         utility_losses["sales_record_type"] == "behind_the_meter"
     )

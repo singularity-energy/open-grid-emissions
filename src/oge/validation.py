@@ -1525,7 +1525,7 @@ def check_sales_totals_are_not_all_blank(
 
     Args:
         utility_losses (pd.DataFrame): output of `combine_sales_and_losses`, with the
-            columns in `group_columns`, `sales_record_type`, `sales_mwh`, `loss_rate`
+            columns in `group_columns`, `sales_record_type`, `sales_mwh`, `sales_loss_rate`
             and `estimated_losses_mwh`.
         group_columns (list[str]): the columns that the totals are summed by.
 
@@ -1537,7 +1537,7 @@ def check_sales_totals_are_not_all_blank(
     kinds = {
         "short-form sales": (is_short_form, "sales_mwh"),
         "short-form estimated losses": (
-            is_short_form & utility_losses["loss_rate"].notna(),
+            is_short_form & utility_losses["sales_loss_rate"].notna(),
             "estimated_losses_mwh",
         ),
         "behind-the-meter sales": (
