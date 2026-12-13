@@ -889,8 +889,8 @@ def calculate_interconnection_totals(
     Returns:
         pd.DataFrame: one row per `report_date` and `interconnection` with the columns
             `total_energy_losses_mwh`, `sales_mwh`, `short_form_sales_mwh`,
-            `short_form_losses_mwh`, `short_form_sales_without_loss_rate_mwh`,
-            `behind_the_meter_sales_mwh`, `customer_sited_sales_mwh`,
+            `short_form_losses_mwh`, `behind_the_meter_sales_mwh`,
+            `customer_sited_sales_mwh`,
             `furnished_without_charge_mwh`,
             `consumed_by_respondent_without_charge_mwh` and the columns of
             `grid_supply`.
@@ -901,9 +901,6 @@ def calculate_interconnection_totals(
     utility_losses["short_form_sales_mwh"] = utility_losses["sales_mwh"].where(
         is_short_form
     )
-    utility_losses["short_form_sales_without_loss_rate_mwh"] = utility_losses[
-        "sales_mwh"
-    ].where(is_short_form & utility_losses["sales_loss_rate"].isna())
     utility_losses["behind_the_meter_sales_mwh"] = utility_losses["sales_mwh"].where(
         utility_losses["sales_record_type"] == "behind_the_meter"
     )
@@ -918,7 +915,6 @@ def calculate_interconnection_totals(
             "sales_mwh",
             "short_form_sales_mwh",
             "estimated_losses_mwh",
-            "short_form_sales_without_loss_rate_mwh",
             "behind_the_meter_sales_mwh",
             "customer_sited_sales_mwh",
             "furnished_without_charge_mwh",
@@ -936,7 +932,6 @@ def calculate_interconnection_totals(
     adjustment_columns = [
         "short_form_sales_mwh",
         "short_form_losses_mwh",
-        "short_form_sales_without_loss_rate_mwh",
         "behind_the_meter_sales_mwh",
         "customer_sited_sales_mwh",
         "furnished_without_charge_mwh",
@@ -1002,10 +997,8 @@ def calculate_grid_gross_loss_from_totals(totals: pd.DataFrame) -> pd.DataFrame:
     - `losses_mwh` adds the estimated losses of short-form utilities to the reported
       losses.
     - `delivered_energy_mwh` is retail sales (including the sales of short-form
-      utilities and EIA's adjustment records), without the sales of short-form
-      utilities without a loss rate, since nothing is known about their losses, and the
-      sales of behind-the-meter providers and customer-sited plants, since they don't
-      travel over the grid. It adds energy furnished without charge and consumed by the
+      utilities and EIA's adjustment records), without the sales of behind-the-meter
+      providers and customer-sited plants, since they don't travel over the grid. It adds energy furnished without charge and consumed by the
       respondent without charge, which is delivered over the grid like retail sales.
     - `unaccounted_mwh` is the rest of the supply to the grid, which isn't delivered,
       exported or lost. Customer-sited sales are in net generation but never enter the
@@ -1029,7 +1022,7 @@ def calculate_grid_gross_loss_from_totals(totals: pd.DataFrame) -> pd.DataFrame:
             `net_generation_mwh`, `international_imports_mwh`,
             `interregional_imports_mwh`, `self_supplied_direct_use_mwh`,
             `grid_supply_mwh`, `sales_mwh`, `short_form_sales_mwh`,
-            `short_form_sales_without_loss_rate_mwh`, `behind_the_meter_sales_mwh`,
+            `behind_the_meter_sales_mwh`,
             `customer_sited_sales_mwh`, `furnished_without_charge_mwh`,
             `consumed_by_respondent_without_charge_mwh`, `delivered_energy_mwh`,
             `international_exports_mwh`, `interregional_exports_mwh`,
@@ -1050,12 +1043,12 @@ def calculate_grid_gross_loss_from_totals(totals: pd.DataFrame) -> pd.DataFrame:
     totals["losses_mwh"] = (
         totals["total_energy_losses_mwh"] + totals["short_form_losses_mwh"]
     )
-    # energy delivered over the grid leaves out the sales of short-form utilities
-    # without a loss rate (since nothing is known about their losses) and sales that
-    # don't travel over the grid, and adds the other energy delivered over the grid
+    # energy delivered over the grid leaves out sales that don't travel over the grid,
+    # and adds the other energy delivered over the grid. The sales of short-form
+    # utilities without a loss rate are delivered over the grid too, although their
+    # losses aren't known.
     totals["delivered_energy_mwh"] = (
         totals["sales_mwh"]
-        - totals["short_form_sales_without_loss_rate_mwh"]
         - totals["behind_the_meter_sales_mwh"]
         - totals["customer_sited_sales_mwh"]
         + totals["furnished_without_charge_mwh"]
@@ -1096,7 +1089,6 @@ def calculate_grid_gross_loss_from_totals(totals: pd.DataFrame) -> pd.DataFrame:
         "grid_supply_mwh",
         "sales_mwh",
         "short_form_sales_mwh",
-        "short_form_sales_without_loss_rate_mwh",
         "behind_the_meter_sales_mwh",
         "customer_sited_sales_mwh",
         "furnished_without_charge_mwh",

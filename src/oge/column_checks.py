@@ -584,7 +584,6 @@ def get_dtypes() -> dict:
         "shifted_residual_profile": "float64",
         "short_form_losses_mwh": "float64",
         "short_form_sales_mwh": "float64",
-        "short_form_sales_without_loss_rate_mwh": "float64",
         "so2_controls_epa": "string",
         "state_id_fips": "string",
         "so2_mass_lb": "float64",

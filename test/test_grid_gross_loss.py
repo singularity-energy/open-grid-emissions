@@ -702,9 +702,10 @@ def test_calculate_grid_gross_loss_from_totals(
       energy-only adjustment (30), for 8,080 MWh.
     - Losses add short-form utilities' estimated losses (60 + 50 + 500 + 40 + 0 + 0) to
       reported losses.
-    - Delivered energy leaves out the sales of utility 13 (500 MWh), which has no loss
-      rate, and of the behind-the-meter provider (100 MWh) and customer-sited plants
-      (300 MWh), which don't travel over the grid. It adds utility 1's energy furnished
+    - Delivered energy leaves out the sales of the behind-the-meter provider (100 MWh)
+      and customer-sited plants (300 MWh), which don't travel over the grid. It keeps
+      the sales of utility 13 (500 MWh), which has no loss rate, since they're still
+      delivered over the grid. It adds utility 1's energy furnished
       (10 MWh) and consumed (20 MWh) without charge, which is delivered over the grid.
       Utility 2, which left its losses blank, is still included.
     - Grid gross loss divides the losses by the energy entering the grid: the supply to
@@ -723,19 +724,18 @@ def test_calculate_grid_gross_loss_from_totals(
     assert result["international_exports_mwh"] == 100.0
     assert result["short_form_sales_mwh"] == 6500.0
     assert result["short_form_losses_mwh"] == pytest.approx(650.0)
-    assert result["short_form_sales_without_loss_rate_mwh"] == 500.0
     assert result["behind_the_meter_sales_mwh"] == 100.0
     assert result["customer_sited_sales_mwh"] == 300.0
     assert result["furnished_without_charge_mwh"] == 10.0
     assert result["consumed_by_respondent_without_charge_mwh"] == 20.0
     assert result["losses_mwh"] == pytest.approx(50.0 + 650.0)
     assert result["delivered_energy_mwh"] == pytest.approx(
-        8080.0 - 500.0 - 100.0 - 300.0 + 10.0 + 20.0
+        8080.0 - 100.0 - 300.0 + 10.0 + 20.0
     )
     # unaccounted is the supply, minus customer-sited sales, delivered energy, exports
     # and losses
     assert result["unaccounted_mwh"] == pytest.approx(
-        9000.0 + 200.0 - 60.0 - 300.0 - 7210.0 - 100.0 - 700.0
+        9000.0 + 200.0 - 60.0 - 300.0 - 7710.0 - 100.0 - 700.0
     )
     # grid gross loss is losses / (supply - customer-sited sales)
     assert result["grid_gross_loss"] == pytest.approx(
@@ -772,7 +772,6 @@ def test_calculate_grid_gross_loss_from_totals_without_short_form_utilities(
     for column in [
         "short_form_sales_mwh",
         "short_form_losses_mwh",
-        "short_form_sales_without_loss_rate_mwh",
         "behind_the_meter_sales_mwh",
         "customer_sited_sales_mwh",
         "furnished_without_charge_mwh",
