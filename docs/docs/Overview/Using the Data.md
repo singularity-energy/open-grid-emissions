@@ -105,7 +105,7 @@ data_availability | string | identifies whether this plant only reports to EIA, 
 
 ### Grid Gross Loss Table
 
-This table has one row for each interconnection and one for the U.S. in a year, with the supply and disposition of electricity in each and its grid gross loss (see [Grid Gross Loss](../Methodology/Grid%20Gross%20Loss.md)). Grid gross loss is `losses_mwh` divided by the energy entering the grid: `net_generation_mwh` plus `international_imports_mwh` and `interregional_imports_mwh`, minus `self_supplied_direct_use_mwh` and `customer_sited_sales_mwh`. The energy entering the grid also equals the sum of its disposition: `delivered_energy_mwh`, `international_exports_mwh`, `interregional_exports_mwh`, `losses_mwh`, and `unaccounted_mwh`.
+This table has one row for each interconnection and one for the U.S. in a year, with the supply and disposition of electricity in each and its grid gross loss (see [Grid Gross Loss](../Methodology/Grid%20Gross%20Loss.md)). Grid gross loss is `losses_mwh` divided by the energy entering the grid: `net_generation_mwh` plus `international_imports_mwh` and `interregional_imports_mwh`, minus `self_supplied_direct_use_mwh` and `customer_sited_sales_mwh`. The energy entering the grid also equals the sum of its disposition: `delivered_energy_mwh`, `international_exports_mwh`, `interregional_exports_mwh`, `losses_mwh`, and `unaccounted_mwh`. See [Limitations and future work](../Methodology/Grid%20Gross%20Loss.md#limitations-and-future-work) for caveats about the reported data.
 
 Field Name | Type | Description | Source
 ---------|----------|---------|---------
