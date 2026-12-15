@@ -15,6 +15,7 @@ import xlsxwriter
 from xlsxwriter.utility import xl_rowcol_to_cell
 
 from oge.egrid_schema import (
+    DATA_COLUMN_PREFIXES,
     EGRID_CATEGORIES,
     EGRID_SHEET_DESCRIPTIONS,
     EGRID_SHEETS,
@@ -55,6 +56,7 @@ DARK_CATEGORIES = [6, 9, 17]
 FROZEN_COLUMNS = {
     "UNT": 6,
     "GEN": 6,
+    "SUBP": 6,
     "PLNT": 5,
     "ST": 3,
     "BA": 3,
@@ -72,6 +74,23 @@ DEFAULT_COLUMN_WIDTH = 13
 COLUMN_WIDTHS = {
     "UNT": {"PNAME": 35.45, "PRGCODE": 17.73},
     "GEN": {"PNAME": 35.45, "CFACT": 13.82, "GENERSRC": 30.18, "GENYRRET": 15.82},
+    # not in eGRID: the subplant sheet uses the plant sheet's widths
+    "SUBP": {
+        "PNAME": 35.45,
+        "UNITIDS": 20,
+        "GENIDS": 20,
+        "CAPFAC": 13.82,
+        "NAMEPCAP": 14,
+        "PWRTOHT": 14,
+        "SPGENSRC": 16,
+        "UNCO2E": 15.73,
+        "CHPCHTIOZ": 15.18,
+        "BION2O": 14.73,
+        "SPGENATO": 17.27,
+        "SPGENACO": 17.27,
+        "SPTOPR": 17,
+        "SPCOPR": 17,
+    },
     "PLNT": {
         "PNAME": 35.45,
         "OPRNAME": 32.82,
@@ -117,8 +136,8 @@ REGION_DATA_WIDTHS = {
 }
 # Number formats, from the eGRID data file. Quantities are whole numbers with negative
 # values in parentheses, emission rates have three decimals, resource mixes are
-# percentages, and the exceptions below are keyed by the code on the unit, generator
-# and plant sheets
+# percentages, and the exceptions below are keyed by the code on the unit, generator,
+# subplant and plant sheets
 QUANTITY_FORMAT = "#,##0;\\ \\(#,##0\\)"
 RATE_FORMAT = "#,##0.000"
 PERCENT_FORMAT = "0.0%"
@@ -127,7 +146,8 @@ NUMBER_FORMATS = {
     "HRSOP": "#,##0.0",
     "NUMUNT": "#,##0",
     "NUMGEN": "#,##0",
-    "PWRTOHT": "#,##0",
+    # two decimals, rather than eGRID's whole numbers, since most ratios are small
+    "PWRTOHT": "#,##0.00",
     "CAPFAC": "#,##0.0000",
     "NBFACTOR": "#,##0.0000",
     "ELCALLOC": "#,##0.0000",
@@ -257,8 +277,8 @@ class WorkbookFormats:
 
 
 def is_hg_column(sheet: str, code: str) -> bool:
-    """Whether a column of a plant or regional sheet is one of `HG_CODES`, including
-    its metric GJ twin.
+    """Whether a column of a plant, subplant or regional sheet is one of `HG_CODES`,
+    including its metric GJ twin.
 
     Args:
         sheet (str): sheet name without the year, one of `EGRID_SHEETS`.
@@ -267,13 +287,9 @@ def is_hg_column(sheet: str, code: str) -> bool:
     Returns:
         bool: whether the column holds Hg data.
     """
-    if sheet == "PLNT":
-        prefix = "PL"
-    elif sheet in REGION_SHEETS:
-        prefix = REGION_SHEETS[sheet][0]
-    else:
+    if sheet not in DATA_COLUMN_PREFIXES:
         return False
-    base = code.removeprefix(prefix)
+    base = code.removeprefix(DATA_COLUMN_PREFIXES[sheet])
     return base in HG_CODES or base.removesuffix("2") in HG_CODES
 
 
@@ -308,9 +324,9 @@ def get_number_formats(sheet: str, year: int, metric: bool = False) -> dict[str,
             number_format = SMALL_RATE_FORMAT if small else RATE_FORMAT
         elif sheet == "UNT":
             number_format = UNIT_MASS_FORMAT if unit in ["tons", "lbs"] else "#,##0"
-        elif sheet == "PLNT" and "Hg" in header:
+        elif sheet in ["PLNT", "SUBP"] and "Hg" in header:
             number_format = HG_MASS_FORMAT
-        elif sheet == "GGL" or (sheet == "PLNT" and category == 2):
+        elif sheet == "GGL" or (sheet in ["PLNT", "SUBP"] and category == 2):
             number_format = "#,##0"
         else:
             number_format = QUANTITY_FORMAT
@@ -457,10 +473,11 @@ def write_contents_sheet(
     )
 
     # color coding legend, with a link to the first column of each category on each
-    # sheet
+    # sheet but the grid gross loss sheet, which has no categories, in one column each
     legend_row = feedback_row + 4
+    link_columns = range(9, 9 + len(EGRID_SHEETS) - 1)
     first_columns = {}
-    for col, sheet in enumerate(EGRID_SHEETS[:-1], start=9):
+    for col, sheet in zip(link_columns, EGRID_SHEETS[:-1]):
         for i, (_, _, category) in enumerate(get_egrid_columns(sheet, year, metric)):
             if category is not None and (category, col) not in first_columns:
                 first_columns[(category, col)] = (sheet, i)
@@ -469,8 +486,8 @@ def write_contents_sheet(
             (1, 7, "Category", {**heading, "bottom": 2}),
             (8, 8, "Color", {**heading, "align": "center", "bottom": 2}),
             (
-                9,
-                16,
+                link_columns[0],
+                link_columns[-1],
                 "Link to sheet and category",
                 {**heading, "align": "center", "bottom": 2},
             ),
@@ -482,7 +499,7 @@ def write_contents_sheet(
             (1, 7, f"{category}) {name}", thin),
             (8, 8, "", {**thin, "bg_color": CATEGORY_COLORS[category]}),
         ]
-        for col in range(9, 17):
+        for col in link_columns:
             if (category, col) in first_columns:
                 sheet, i = first_columns[(category, col)]
                 cell = xl_rowcol_to_cell(0, i)
@@ -501,15 +518,25 @@ def write_contents_sheet(
         [
             (1, 7, "Not calculated by OGE yet", thin),
             (8, 8, "", {**thin, "bg_color": "#FFFFFF"}),
-            *[(col, col, "", thin) for col in range(9, 17)],
+            *[(col, col, "", thin) for col in link_columns],
         ]
     )
     write_contents_box(
         worksheet,
         formats,
         legend_row,
-        [[(1, 16, "Color Coding Legend", {**heading, "align": "center"})], *legend],
-        last_col=16,
+        [
+            [
+                (
+                    1,
+                    link_columns[-1],
+                    "Color Coding Legend",
+                    {**heading, "align": "center"},
+                )
+            ],
+            *legend,
+        ],
+        last_col=link_columns[-1],
     )
 
     # notes
@@ -560,7 +587,7 @@ def write_contents_sheet(
         9: 5.73,
     }.items():
         worksheet.set_column(col, col, width)
-    worksheet.set_column(10, 16, 6)
+    worksheet.set_column(10, link_columns[-1], 6)
 
 
 def describe_sheets() -> str:

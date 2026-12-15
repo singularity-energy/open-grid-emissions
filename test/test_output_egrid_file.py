@@ -17,10 +17,12 @@ from oge.egrid_schema import (
 )
 from oge.filepaths import reference_table_folder
 
-# number of columns in each sheet of the eGRID2023 U.S. units and metric files
+# number of columns in each sheet of the eGRID2023 U.S. units and metric files, plus
+# OGE's subplant ID on the unit and generator sheets and OGE's subplant sheet
 US_COLUMN_COUNTS = {
-    "UNT": 33,
-    "GEN": 17,
+    "UNT": 34,
+    "GEN": 18,
+    "SUBP": 134,
     "PLNT": 150,
     "ST": 169,
     "BA": 169,
@@ -30,8 +32,9 @@ US_COLUMN_COUNTS = {
     "GGL": 6,
 }
 METRIC_COLUMN_COUNTS = {
-    "UNT": 33,
-    "GEN": 19,
+    "UNT": 34,
+    "GEN": 20,
+    "SUBP": 170,
     "PLNT": 187,
     "ST": 255,
     "BA": 255,
@@ -164,8 +167,25 @@ def test_categories_by_sheet():
             counts[category] = counts.get(category, 0) + 1
         return counts
 
-    assert category_counts("UNT") == {None: 19, 2: 14}
-    assert category_counts("GEN") == {None: 15, 1: 2}
+    assert category_counts("UNT") == {None: 20, 2: 14}
+    assert category_counts("GEN") == {None: 16, 1: 2}
+    # the subplant sheet has the plant sheet's data columns, without the plant's
+    # nonbaseload generation
+    assert category_counts("SUBP") == {
+        None: 22,
+        1: 14,
+        2: 22,
+        3: 16,
+        4: 8,
+        5: 8,
+        6: 8,
+        7: 11,
+        8: 4,
+        9: 3,
+        10: 11,
+        11: 4,
+        12: 3,
+    }
     assert category_counts("PLNT") == {
         None: 37,
         1: 15,
@@ -226,6 +246,12 @@ def results(tmp_path, monkeypatch):
     taller retired stack. Unit 2's ID is not a boiler ID, but its generator's heat
     recovery boiler (HRSG) vents through a 150 ft standby stack, which unit 1's
     generator also reaches.
+
+    Both CEMS units and GT1 are in plant 1's gas subplant (1), whose January data come
+    from CEMS and June data from EIA-923, so GT1's June EIA-923 data are on the unit
+    sheet but its January data are not. Plant 1's solar subplant (2) has no units or
+    generators. EIA-923 reports less generation for the gas subplant than OGE's
+    results, while the solar subplants match EIA-923.
     """
     monkeypatch.setattr(
         output_egrid_file, "results_folder", lambda rel="": str(tmp_path / rel)
@@ -402,13 +428,39 @@ def results(tmp_path, monkeypatch):
         n2o_mass_lb_for_electricity_adjusted=0.0,
         co2e_mass_lb_for_electricity_adjusted=0.0,
     ).to_csv(plant_folder / "monthly/us_units/subplant_data.csv", index=False)
-    # the gas subplant's January data is from CEMS and its June data from EIA
+    # annual subplant data, summed from the monthly data
+    subplant_data = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 2],
+            "subplant_id": [1, 2, 1],
+            "net_generation_mwh": [1000.0, 30.0, 500.0],
+            "fuel_consumed_mmbtu": [12000.0, 100.0, 1000.0],
+            "fuel_consumed_for_electricity_mmbtu": [10000.0, 100.0, 1000.0],
+            "co2_mass_lb": [14000.0, 0.0, 0.0],
+            "co2_mass_lb_adjusted": [14000.0, 0.0, 0.0],
+            "co2_mass_lb_for_electricity_adjusted": [10000.0, 0.0, 0.0],
+            "nox_mass_lb": [30.0, 0.0, 0.0],
+            "nox_mass_lb_adjusted": [30.0, 0.0, 0.0],
+            "nox_mass_lb_for_electricity_adjusted": [24.0, 0.0, 0.0],
+        }
+    )
+    for column in DATA_COLUMNS:
+        if column not in subplant_data:
+            subplant_data[column] = 0.0
+    for column in HG_DATA_COLUMNS:
+        subplant_data[column] = np.nan
+    subplant_data.to_csv(
+        plant_folder / "annual/us_units/subplant_data.csv", index=False
+    )
+    # the gas subplant's January data is from CEMS, converted to net generation with
+    # its own EIA-923 data, and its June data from EIA
     pd.DataFrame(
         {
             "plant_id_eia": [1, 1, 1, 2],
             "subplant_id": [1, 1, 2, 1],
             "report_date": ["2024-01-01", "2024-06-01", "2024-06-01", "2024-06-01"],
             "data_source": ["CEMS", "EIA", "EIA", "EIA"],
+            "net_generation_method": ["1_annual_subplant_ratio", None, None, None],
         }
     ).to_csv(plant_folder / "plant_metadata.csv", index=False)
     pd.DataFrame(
@@ -418,6 +470,7 @@ def results(tmp_path, monkeypatch):
             "subplant_primary_fuel": ["NG", "SUN", "SUN"],
             "fuel_category": ["natural_gas", "solar", "solar"],
             "subplant_primary_prime_mover_code": ["CT", "PV", "PV"],
+            "capacity_mw": [100.0, 20.0, 50.0],
         }
     ).to_csv(plant_folder / "subplant_attributes.csv", index=False)
     outputs_folder = tmp_path / "outputs/2024"
@@ -426,6 +479,7 @@ def results(tmp_path, monkeypatch):
         {
             "plant_id_eia": [1, 1, 1, 1],
             "emissions_unit_id_epa": ["1", "1", "2", "2"],
+            "subplant_id": [1, 1, 1, 1],
             "report_date": ["2024-01-01", "2024-06-01", "2024-06-01", "2024-10-01"],
             "energy_source_code": ["NG"] * 4,
             "operating_time_hours": [1.0, 0.5, 1.0, 0.0],
@@ -440,13 +494,20 @@ def results(tmp_path, monkeypatch):
             "hg_mass_measurement_code": ["Measured", "Unavailable", None, None],
         }
     ).to_csv(outputs_folder / "cems_cleaned_2024.csv.zip", index=False)
+    # EIA-923 data allocated to generators: GT1's January data came from CEMS
     pd.DataFrame(
         {
             "report_date": ["2024-01-01", "2024-06-01", "2024-01-01"],
             "plant_id_eia": [1, 1, 2],
             "generator_id": ["GT1", "GT1", "PV1"],
+            "subplant_id": [1, 1, 1],
             "prime_mover_code": ["GT", "GT", "PV"],
+            "hourly_data_source": ["cems", "eia", "eia"],
             "net_generation_mwh": [600.0, 400.0, 500.0],
+            "fuel_consumed_mmbtu": [7000.0, 5000.0, 0.0],
+            "nox_mass_lb": [20.0, 10.0, 0.0],
+            "so2_mass_lb": [0.0, 0.0, 0.0],
+            "co2_mass_lb": [8000.0, 6000.0, 0.0],
         }
     ).to_csv(outputs_folder / "eia923_allocated_2024.csv.zip", index=False)
     pd.DataFrame(
@@ -834,11 +895,20 @@ def test_plant_attributes_use_oge_then_eia860(results):
 
 
 def test_unit_table(results):
-    units = output_egrid_file.build_unit_table(2024, "2024/").set_index("UNITID")
+    """The unit sheet should have each CEMS unit's annual and ozone season totals from
+    OGE's cleaned CEMS data, with its attributes from the CAMPD facility file, its
+    stack height from EIA-860 and its CEMS measurement codes as sources.
+    """
+    units = output_egrid_file.build_unit_table(2024, "2024/")
+    # units are sorted by state, so plant 2's generator (AZ) comes first, and the CEMS
+    # units and generators of a plant are sorted by ID
+    assert list(units["UNITID"]) == ["PV1", "1", "2", "GT1"]
+    assert list(units["SEQUNT24"]) == [1, 2, 3, 4]
+    units = units[units["CAPDFLAG"] == "Yes"].set_index("UNITID")
     assert list(units.index) == ["1", "2"]
-    assert list(units["SEQUNT24"]) == [1, 2]
-    assert list(units["CAPDFLAG"]) == ["Yes", "Yes"]
     assert list(units["PNAME"]) == ["Gas Plant", "Gas Plant"]
+    # both units are in plant 1's gas subplant
+    assert list(units["SUBPID"]) == [1, 1]
     assert units.loc["1", "ORISPL"] == 1
     assert units.loc["1", "FUELU1"] == "NG"
     # operating hours count the hours with any operation
@@ -888,6 +958,73 @@ def test_unit_table(results):
     assert pd.isna(units.loc["2", "HGSRC"])
     assert units.loc["1", "HTIANSRC"] == "EPA/CAPD"
     assert units.loc["2", "SO2SRC"] == "Measured"
+
+
+def test_unit_table_eia_generators(results):
+    """The unit sheet should have a row for each generator with months whose data come
+    from EIA-923, with only those months' data, so that each subplant-month is on the
+    sheet once.
+
+    GT1 is in a subplant whose January data come from CEMS (and are on the CEMS units'
+    rows) and whose June data come from EIA-923, so its row only has June's data.
+    """
+    units = output_egrid_file.build_unit_table(2024, "2024/").set_index("UNITID")
+    generators = units.loc[["GT1", "PV1"]]
+    # generators do not report to CAMPD, and each is one generator in its subplant
+    assert generators["CAPDFLAG"].isna().all()
+    assert list(generators["NUMGEN"]) == [1, 1]
+    assert list(generators["SUBPID"]) == [1, 1]
+    assert units.loc["GT1", "ORISPL"] == 1
+    assert units.loc["GT1", "PRMVR"] == "GT"
+    # GT1's January data came from CEMS, so only June's EIA-923 data are here, which
+    # are also in the ozone season
+    assert units.loc["GT1", "HTIAN"] == 5000.0
+    assert units.loc["GT1", "HTIOZ"] == 5000.0
+    assert units.loc["GT1", "NOXAN"] == 0.005
+    assert units.loc["GT1", "CO2AN"] == 3.0
+    assert units.loc["GT1", "SO2AN"] == 0.0
+    # the sources of positive values are EIA, and zeros have no source
+    assert units.loc["GT1", "HTIANSRC"] == "EIA"
+    assert units.loc["GT1", "CO2SRC"] == "EIA"
+    assert pd.isna(units.loc["GT1", "SO2SRC"])
+    assert pd.isna(units.loc["PV1", "HTIANSRC"])
+    # attributes come from EIA-860 and the subplant crosswalk, and CEMS-only columns
+    # are blank
+    assert units.loc["GT1", "FUELU1"] == "NG"
+    assert units.loc["GT1", "UNTOPST"] == "OP"
+    assert units.loc["PV1", "UNTOPST"] == "RE"
+    assert units.loc["GT1", "UNTYRONL"] == 2001
+    assert generators[["HRSOP", "HGAN", "PRGCODE", "STACKHT"]].isna().all().all()
+    # PV1 retired in September and has no ozone season data from EIA-923, so its
+    # ozone season heat input is zero
+    assert units.loc["PV1", "HTIOZ"] == 0
+
+
+def test_unit_table_idle_units_have_zeros(results):
+    """A CEMS unit that did not operate in any hour of the year should have zero annual
+    heat input and emissions, like its ozone season totals, rather than blanks. Its Hg
+    stays blank, since Hg is blank for units that do not report it.
+    """
+    path = results / "outputs/2024/cems_cleaned_2024.csv.zip"
+    cems = pd.read_csv(path, dtype={"emissions_unit_id_epa": "str"})
+    # unit 3 reported hours without operating or data
+    idle = cems.iloc[[0]].assign(
+        emissions_unit_id_epa="3",
+        operating_time_hours=0.0,
+        fuel_consumed_mmbtu=np.nan,
+        nox_mass_lb=np.nan,
+        so2_mass_lb=np.nan,
+        co2_mass_lb=np.nan,
+        hg_mass_lb=np.nan,
+    )
+    pd.concat([cems, idle]).to_csv(path, index=False)
+    units = output_egrid_file.build_unit_table(2024, "2024/").set_index("UNITID")
+    assert units.loc["3", "HRSOP"] == 0
+    assert units.loc["3", ["HTIAN", "NOXAN", "SO2AN", "CO2AN"]].tolist() == [0] * 4
+    assert units.loc["3", ["HTIOZ", "NOXOZ"]].tolist() == [0, 0]
+    assert pd.isna(units.loc["3", "HGAN"])
+    # zeros have no source
+    assert pd.isna(units.loc["3", "HTIANSRC"])
 
 
 def test_unit_stack_heights_from_generators_must_agree(monkeypatch):
@@ -1078,6 +1215,7 @@ def test_generator_table(results):
     assert generators.loc["GT1", "PNAME"] == "Gas Plant"
     assert generators.loc["GT1", "PSTATABB"] == "TX"
     assert generators.loc["GT1", "PRMVR"] == "GT"
+    assert generators.loc["GT1", "SUBPID"] == 1
     assert generators.loc["GT1", "GENNTAN"] == 1000.0
     assert generators.loc["GT1", "GENNTOZ"] == 400.0
     assert generators.loc["PV1", "GENNTOZ"] == 0
@@ -1091,6 +1229,83 @@ def test_generator_table(results):
     assert generators.loc["PV1", "NAMEPCAP"] == 50.0
     # capacity factors use the 8,784 hours of 2024, a leap year
     assert generators.loc["GT1", "CFACT"] == pytest.approx(1000 / (100 * 8784))
+
+
+def test_subplant_table(results):
+    """The subplant sheet should have one row for each subplant in OGE's results, with
+    the subplant's own attributes and the plant sheet's data columns calculated from
+    the subplant's data.
+
+    Checks:
+    - rows are sorted by state, plant and subplant, and numbered.
+    - attributes come from OGE's subplant attributes, with eGRID's fuel categories.
+    - generation is split by the subplant's EIA-923 fuels, as on the plant sheet.
+    - sources list the subplant-months' sources, and the net generation source says
+      whether the subplant's net generation matches EIA-923.
+    - CHP values, rates and the heat rate are calculated as on the plant sheet.
+    """
+    subplants = output_egrid_file.build_subplant_table(2024, "2024/")
+    assert list(subplants["ORISPL"]) == [2, 1, 1]
+    assert list(subplants["SUBPID"]) == [1, 1, 2]
+    assert list(subplants["SEQSUBP24"]) == [1, 2, 3]
+    subplants = subplants.set_index(["ORISPL", "SUBPID"])
+    gas, solar = (1, 1), (1, 2)
+    assert subplants.loc[gas, "PNAME"] == "Gas Plant"
+    assert subplants.loc[gas, "PRMVR"] == "CT"
+    assert subplants.loc[gas, "SPPRMFL"] == "NG"
+    assert subplants.loc[gas, "SPFUELCT"] == "GAS"
+    assert subplants.loc[solar, "SPFUELCT"] == "SOLAR"
+    assert subplants.loc[gas, "NAMEPCAP"] == 100.0
+    assert subplants.loc[gas, "CAPFAC"] == pytest.approx(1000 / (100 * 8784))
+    # the gas subplant burned a little coal in January
+    assert subplants.loc[gas, "COALFLAG"] == "Yes"
+    assert pd.isna(subplants.loc[solar, "COALFLAG"])
+    # annual values come from OGE's annual subplant data, and masses are in tons
+    assert subplants.loc[gas, "SPNGENAN"] == 1000.0
+    assert subplants.loc[gas, "SPHTIAN"] == 10000.0
+    assert subplants.loc[gas, "UNHTIT"] == 12000.0
+    assert subplants.loc[gas, "SPCO2AN"] == 5.0
+    # the ozone season is June's data
+    assert subplants.loc[gas, "SPNGENOZ"] == 400.0
+    # January's generation is split by EIA-923 fuel, and June's is the primary fuel
+    assert subplants.loc[gas, "SPGENACL"] == pytest.approx(10.0)
+    assert subplants.loc[gas, "SPGENAGS"] == pytest.approx(990.0)
+    # the gas subplant's January data come from CEMS and its June data from EIA
+    assert subplants.loc[gas, "UNHTISRC"] == "EPA/CAPD; EIA"
+    assert subplants.loc[solar, "UNHTISRC"] == "EIA"
+    # EIA-923 reports 600 MWh for the gas subplant, so its net generation does not
+    # match EIA-923, while the solar subplants match it
+    assert subplants.loc[gas, "SPGENSRC"] == "EPA/CAPD; EIA"
+    assert subplants.loc[solar, "SPGENSRC"] == "EIA"
+    assert subplants.loc[(2, 1), "SPGENSRC"] == "EIA"
+    # the gas subplant is CHP, with the thermal output of its allocation factors
+    assert subplants.loc[gas, "CHPFLAG"] == "Yes"
+    assert subplants.loc[gas, "USETHRMO"] == 1000.0
+    assert subplants.loc[gas, "ELCALLOC"] == pytest.approx(10000 / 12000)
+    assert pd.isna(subplants.loc[solar, "CHPFLAG"])
+    # rates and the heat rate use the subplant's own values
+    assert subplants.loc[gas, "SPCO2RTA"] == pytest.approx(10000 / 1000)
+    assert subplants.loc[gas, "SPHTRT"] == pytest.approx(10000 * 1000 / 1000)
+    assert pd.isna(subplants.loc[solar, "SPHTRT"])
+    assert subplants.loc[solar, "SPSOPR"] == 1.0
+
+
+def test_subplant_net_generation_source_from_cems_only(results):
+    """A subplant whose net generation only comes from CEMS gross generation and
+    ratios that do not use the plant's EIA-923 data (gross-to-net methods 5 to 7)
+    should have "EPA/CAPD" as its net generation source.
+    """
+    path = results / "2024/plant_data/plant_metadata.csv"
+    metadata = pd.read_csv(path)
+    gas = (metadata["plant_id_eia"] == 1) & (metadata["subplant_id"] == 1)
+    metadata.loc[gas, "data_source"] = "CEMS"
+    metadata.loc[gas, "net_generation_method"] = "5_annual_fleet_ratio"
+    metadata.to_csv(path, index=False)
+    subplants = output_egrid_file.build_subplant_table(2024, "2024/").set_index(
+        ["ORISPL", "SUBPID"]
+    )
+    assert subplants.loc[(1, 1), "SPGENSRC"] == "EPA/CAPD"
+    assert subplants.loc[(1, 2), "SPGENSRC"] == "EIA"
 
 
 def test_region_tables(results):
@@ -1391,19 +1606,29 @@ def test_egrid_tables_have_every_column(results):
             code for code, _, _ in get_egrid_columns(sheet, 2024)
         ]
     assert list(tables["BA"]["BACODE"]) == ["BA1", "BA2"]
-    assert len(tables["UNT"]) == 2
+    assert len(tables["UNT"]) == 4
     assert len(tables["GEN"]) == 2
+    assert len(tables["SUBP"]) == 3
     assert list(tables["ST"]["PSTATABB"]) == ["AZ", "TX"]
     assert list(tables["NRL"]["NERC"]) == ["TRE", "WECC"]
     assert list(tables["SRL"]["SUBRGN"]) == ["AZNM", "ERCT"]
     assert list(tables["GGL"]["REGION"]) == ["Eastern", "Maui", "U.S."]
-    # the plant sheet counts each plant's units and generators
+    # the plant sheet counts each plant's units, including generators with EIA-923
+    # data, and generators
     plants = tables["PLNT"].set_index("ORISPL")
-    assert plants.loc[1, ["NUMUNT", "NUMGEN"]].tolist() == [2, 1]
-    assert plants.loc[2, ["NUMUNT", "NUMGEN"]].tolist() == [0, 1]
-    # plants with units on the unit sheet report to EPA's Clean Air Markets Division
+    assert plants.loc[1, ["NUMUNT", "NUMGEN"]].tolist() == [3, 1]
+    assert plants.loc[2, ["NUMUNT", "NUMGEN"]].tolist() == [1, 1]
+    # plants with CEMS units report to EPA's Clean Air Markets Division
     assert plants.loc[1, "CAPDFLAG"] == "Yes"
     assert pd.isna(plants.loc[2, "CAPDFLAG"])
+    # the subplant sheet counts each subplant's units and generators the same way.
+    # Plant 1's solar subplant has neither
+    subplants = tables["SUBP"].set_index(["ORISPL", "SUBPID"])
+    assert subplants.loc[(1, 1), ["NUMUNT", "NUMGEN"]].tolist() == [3, 1]
+    assert subplants.loc[(1, 2), ["NUMUNT", "NUMGEN"]].tolist() == [0, 0]
+    assert subplants.loc[(2, 1), ["NUMUNT", "NUMGEN"]].tolist() == [1, 1]
+    assert subplants.loc[(1, 1), "CAPDFLAG"] == "Yes"
+    assert subplants.loc[[(1, 2), (2, 1)], "CAPDFLAG"].isna().all()
     # regional capacity sums the capacity of the plant sheet
     assert list(tables["ST"]["STNAMEPCAP"]) == [50.0, 100.0]
     assert list(tables["BA"]["BANAMEPCAP"]) == [100.0, 50.0]
@@ -1523,8 +1748,8 @@ def test_contents_sheet_links(results):
 
 def test_describe_sheets():
     assert egrid_workbook.describe_sheets() == (
-        "Unit, Generator, Plant, State, Balancing Authority Area, eGRID Subregion, "
-        "NERC Region, U.S., and Grid Gross Loss (%)"
+        "Unit, Generator, Subplant, Plant, State, Balancing Authority Area, eGRID "
+        "Subregion, NERC Region, U.S., and Grid Gross Loss (%)"
     )
 
 

@@ -13,8 +13,10 @@ import re
 import numpy as np
 import pandas as pd
 
+from oge.column_checks import DATA_COLUMNS, HG_DATA_COLUMNS
 from oge.constants import ConversionFactors
 from oge.egrid_schema import (
+    DATA_COLUMN_PREFIXES,
     EGRID_SHEETS,
     EMISSION_RATE_DENOMINATORS,
     EMISSION_RATE_MASSES,
@@ -33,6 +35,7 @@ from oge.egrid_schema import (
     RESOURCE_MIX_FUELS,
     RESOURCE_MIX_GENERATION,
     RESOURCE_MIX_GROUP_FUELS,
+    SUBPLANT_CODES,
     get_egrid_columns,
     get_unit,
 )
@@ -133,12 +136,17 @@ FUEL_TYPE_RATE_MASSES = {
 }
 
 # OGE column for each column of the unit sheet that holds the same quantity, from the
-# annual totals of OGE's cleaned hourly CEMS data
+# annual totals of OGE's cleaned hourly CEMS data for units that report to CEMS, and of
+# OGE's EIA-923 data allocated to generators for the others
 UNIT_DATA_SOURCES = {
     "PSTATABB": "state",
     "PNAME": "plant_name_eia",
     "ORISPL": "plant_id_eia",
-    "UNITID": "emissions_unit_id_epa",
+    "UNITID": "unit_id",
+    # not a column of the sheet: used to count and list each subplant's units, and
+    # dropped when the sheets are reindexed to their columns
+    "SUBPID": "subplant_id",
+    "CAPDFLAG": "capd_flag",
     "FUELU1": "energy_source_code",
     "HRSOP": "operating_hours",
     "HTIAN": "fuel_consumed_mmbtu",
@@ -170,6 +178,13 @@ UNIT_DATA_SOURCES = {
     "CO2SRC": "co2_mass_lb_source",
     "HGSRC": "hg_mass_lb_source",
 }
+# columns of the unit sheet's data from EIA-923, whose sources are "EIA" where positive
+EIA_UNIT_DATA_COLUMNS = [
+    "fuel_consumed_mmbtu",
+    "nox_mass_lb",
+    "so2_mass_lb",
+    "co2_mass_lb",
+]
 # column of the CEMS measurement codes of each emissions column in the cleaned CEMS
 # data, which are the sources of the unit sheet's emissions
 UNIT_MEASUREMENT_CODES = {
@@ -279,6 +294,9 @@ GENERATOR_DATA_SOURCES = {
     "PNAME": "plant_name_eia",
     "ORISPL": "plant_id_eia",
     "GENID": "generator_id",
+    # not a column of the sheet: used to count and list each subplant's generators,
+    # and dropped when the sheets are reindexed to their columns
+    "SUBPID": "subplant_id",
     "PRMVR": "prime_mover_code",
     "GENNTAN": "net_generation_mwh",
     "GENNTOZ": "net_generation_mwh_ozone_season",
@@ -387,6 +405,66 @@ PLANT_DATA_SOURCES = {
     f"PL{code}": GENERATION_BY_FUEL_COLUMNS[group]
     for code, group in GENERATION_BY_FUEL_CODES.items()
 }
+# OGE column for each column of the subplant sheet, from OGE's annual subplant data
+# and attributes. The data columns hold the same quantities as on the plant sheet
+SUBPLANT_DATA_SOURCES = (
+    {
+        "PSTATABB": "state",
+        "PNAME": "plant_name_eia",
+        "ORISPL": "plant_id_eia",
+        "SUBPID": "subplant_id",
+        "PRMVR": "subplant_primary_prime_mover_code",
+        "SPPRMFL": "subplant_primary_fuel",
+        "SPFUELCT": "subplant_fuel_category_code",
+        "SPGENSRC": "net_generation_mwh_source",
+        # not an eGRID column: used for the ozone season combustion output rate
+        f"SP{OZONE_COMBUSTION_GENERATION}": PLANT_DATA_SOURCES[
+            f"PL{OZONE_COMBUSTION_GENERATION}"
+        ],
+    }
+    | {
+        code: PLANT_DATA_SOURCES[code]
+        for code in [
+            "COALFLAG",
+            "CAPFAC",
+            "NAMEPCAP",
+            "RMBMFLAG",
+            "CHPFLAG",
+            "USETHRMO",
+            "PWRTOHT",
+            "ELCALLOC",
+        ]
+    }
+    | {
+        SUBPLANT_CODES[code]: column
+        for code, column in PLANT_DATA_SOURCES.items()
+        if code in SUBPLANT_CODES
+    }
+)
+# columns of OGE's annual plant results that are plant attributes rather than sums of
+# the plant's subplants
+PLANT_RESULT_ATTRIBUTES = [
+    "plant_name_eia",
+    "ba_code",
+    "state",
+    "county",
+    "capacity_mw",
+    "capacity_factor",
+    "nonbaseload_factor",
+]
+# Source of each subplant's annual net generation. It is "EIA" where it matches the
+# subplant's EIA-923 net generation, within 0.1% or 1 MWh. Otherwise it is "EPA/CAPD;
+# EIA" where EIA-923 data were used, i.e. in months from EIA-923 or months whose CEMS
+# gross generation was converted to net generation with the subplant's or plant's own
+# EIA-923 data, and "EPA/CAPD" where it only comes from CEMS gross generation and
+# ratios that do not use the plant's EIA-923 data
+NET_GENERATION_MATCH_FRACTION = 0.001
+NET_GENERATION_MATCH_MWH = 1
+CEMS_ONLY_NET_GENERATION_METHODS = [
+    "5_annual_fleet_ratio",
+    "6_default_eia_ratio",
+    "7_assumed_gtn_ratio",
+]
 # eGRID plant sector of each EIA sector ID
 EIA_SECTORS = {
     1: "Electric Utility",
@@ -562,17 +640,21 @@ def build_egrid_tables(year: int, path_prefix: str) -> dict[str, pd.DataFrame]:
         dict[str, pd.DataFrame]: table of each sheet, keyed by its name in
             `EGRID_SHEETS`, with the columns of `get_egrid_columns()`.
     """
+    # the subplant and plant sheets are both built from the subplant values, which
+    # are loaded once
+    subplants = load_subplant_values(year, path_prefix)
     tables = {
         "UNT": build_unit_table(year, path_prefix),
         "GEN": build_generator_table(year, path_prefix),
-        "PLNT": build_plant_table(year, path_prefix),
+        "SUBP": build_subplant_table(year, path_prefix, subplants),
+        "PLNT": build_plant_table(year, path_prefix, subplants),
     }
     for sheet in REGION_ATTRIBUTES:
         tables[sheet] = build_region_table(year, path_prefix, sheet)
     tables["GGL"] = build_grid_gross_loss_table(year, path_prefix)
     tables = add_regional_capacity(tables)
     tables = add_regional_nonbaseload_values(tables, year)
-    tables = add_plant_unit_values(tables)
+    tables = add_unit_and_generator_counts(tables)
     return {
         sheet: tables.get(sheet, pd.DataFrame()).reindex(
             columns=[code for code, _, _ in get_egrid_columns(sheet, year)]
@@ -587,16 +669,17 @@ def build_egrid_tables(year: int, path_prefix: str) -> dict[str, pd.DataFrame]:
 
 
 def build_unit_table(year: int, path_prefix: str) -> pd.DataFrame:
-    """Builds the unit sheet of the eGRID data file from OGE's cleaned hourly CEMS data
-    and the unit attributes in the CAMPD facility file.
+    """This is the coordinating function for building the unit sheet of the eGRID data
+    file, from OGE's cleaned hourly CEMS data and OGE's EIA-923 data allocated to
+    generators.
 
-    The sources of the emissions are the CEMS measurement codes of each unit, e.g.
-    "Measured; Substitute", listed from the code covering the most emissions to the
-    least.
-
-    The sheet has the units that report to CEMS. Hg is the sum of the hours with Hg
-    data, as in eGRID, and is blank for units that do not report Hg. Stack heights come
-    from EIA-860 (see `load_unit_stack_heights`).
+    As in eGRID, the sheet has the units that report to EPA's Clean Air Markets Division
+    (CAMPD), with their annual CEMS data (see `load_cems_units`), and the units that
+    don't, with their annual EIA-923 data (see `load_eia_units`). A generator is a
+    unit of its own unless it is in a subplant with CAMPD units, whose data are on the
+    CAMPD units' rows. Unlike eGRID, this includes the combustion generators of plants
+    with CAMPD units that are not linked to those units, whose fuel and emissions
+    eGRID leaves out of its unit and plant sheets.
 
     Args:
         year (int): data year.
@@ -604,8 +687,49 @@ def build_unit_table(year: int, path_prefix: str) -> pd.DataFrame:
             "2024/".
 
     Returns:
-        pd.DataFrame: one row for each CEMS unit, in U.S. units, with the columns of
-            `UNIT_DATA_SOURCES`, the sequence number, the year and the CAPD flag.
+        pd.DataFrame: one row for each CAMPD unit and each other generator, in U.S.
+            units, with the columns of `UNIT_DATA_SOURCES`, the sequence number and
+            the year.
+    """
+    cems_units = load_cems_units(year, path_prefix)
+    # generators in subplants with CAMPD units are represented by those units
+    campd_subplants = cems_units[["plant_id_eia", "subplant_id"]].dropna()
+    campd_subplants = campd_subplants.drop_duplicates().assign(has_campd_units=True)
+    eia_units = load_eia_units(year, path_prefix).merge(
+        campd_subplants, on=["plant_id_eia", "subplant_id"], how="left", validate="m:1"
+    )
+    eia_units = eia_units[eia_units["has_campd_units"].isna()].drop(
+        columns="has_campd_units"
+    )
+    units = pd.concat([cems_units, eia_units], ignore_index=True)
+    units = units.merge(load_plant_names(path_prefix), on="plant_id_eia", how="left")
+    table = build_sheet_rows(
+        units,
+        UNIT_DATA_SOURCES,
+        year,
+        "SEQUNT",
+        ["state", "plant_name_eia", "plant_id_eia", "unit_id"],
+    )
+    return convert_mass_to_tons(table, "UNT", year)
+
+
+def load_cems_units(year: int, path_prefix: str) -> pd.DataFrame:
+    """Sums OGE's cleaned hourly CEMS data to each CEMS unit's annual and ozone season
+    totals, with the unit's attributes in the CAMPD facility file.
+
+    The sources of the emissions are the CEMS measurement codes of each unit, e.g.
+    "Measured; Substitute", listed from the code covering the most emissions to the
+    least. Hg is the sum of the hours with Hg data, as in eGRID, and is blank for units
+    that do not report Hg. Stack heights come from EIA-860 (see
+    `load_unit_stack_heights`).
+
+    Args:
+        year (int): data year.
+        path_prefix (str): prefix of the outputs folder of the year, e.g. "2024/".
+
+    Returns:
+        pd.DataFrame: one row for each CEMS unit, in lb, with the OGE columns of
+            `UNIT_DATA_SOURCES` except the plant's state and name.
     """
     keys = ["plant_id_eia", "emissions_unit_id_epa"]
     data_columns = [
@@ -620,7 +744,12 @@ def build_unit_table(year: int, path_prefix: str) -> pd.DataFrame:
         usecols=keys
         + data_columns
         + list(UNIT_MEASUREMENT_CODES.values())
-        + ["energy_source_code", "operating_time_hours", "report_date"],
+        + [
+            "subplant_id",
+            "energy_source_code",
+            "operating_time_hours",
+            "report_date",
+        ],
         dtype={"emissions_unit_id_epa": "str", "energy_source_code": "str"}
         | {code_column: "str" for code_column in UNIT_MEASUREMENT_CODES.values()},
         parse_dates=["report_date"],
@@ -642,6 +771,7 @@ def build_unit_table(year: int, path_prefix: str) -> pd.DataFrame:
     units = (
         cems.groupby(keys)
         .agg(
+            subplant_id=("subplant_id", "first"),
             energy_source_code=("energy_source_code", "first"),
             # eGRID counts the hours in which the unit operated, as CAMPD does
             operating_hours=("operating_time_hours", lambda hours: (hours > 0).sum()),
@@ -658,28 +788,126 @@ def build_unit_table(year: int, path_prefix: str) -> pd.DataFrame:
             validate="1:1",
         )
     )
+    # a unit that did not operate in any hour of the year had no heat input or
+    # emissions, so its blank annual totals are zeros, as its ozone season totals are.
+    # Hg stays blank, since it is blank for units that do not report Hg
+    idle = units["operating_hours"] == 0
+    idle_columns = [column for column in data_columns if column != "hg_mass_lb"]
+    units.loc[idle, idle_columns] = units.loc[idle, idle_columns].fillna(0)
     # the sources of each unit's heat input and emissions. Heat input from CEMS has no
     # measurement code, so its source is CEMS
     for column in ["fuel_consumed_mmbtu", "fuel_consumed_mmbtu_ozone_season"]:
-        units[f"{column}_source"] = (
-            units[column].gt(0).map({True: DATA_SOURCE_LABELS["CEMS"]}).astype("object")
+        units[f"{column}_source"] = label_positive_values(
+            units[column], DATA_SOURCE_LABELS["CEMS"]
         )
     for mass, code_column in UNIT_MEASUREMENT_CODES.items():
         units = units.merge(
             list_measurement_codes(cems, keys, mass, code_column), on=keys, how="left"
         )
     units = (
-        units.merge(load_plant_names(path_prefix), on="plant_id_eia", how="left")
-        .merge(load_campd_unit_attributes(year), on=keys, how="left")
+        units.merge(load_campd_unit_attributes(year), on=keys, how="left")
         .merge(count_unit_generators(path_prefix, year), on=keys, how="left")
         .merge(load_unit_stack_heights(year), on=keys, how="left", validate="1:1")
     )
-    table = build_sheet_rows(
-        units, UNIT_DATA_SOURCES, year, "SEQUNT", ["state", "plant_name_eia", *keys]
-    )
     # every unit in OGE's CEMS data reports to EPA's Clean Air Markets Division
-    table["CAPDFLAG"] = "Yes"
-    return convert_mass_to_tons(table, "UNT", year)
+    units["capd_flag"] = "Yes"
+    units["subplant_id"] = units["subplant_id"].astype("Int64")
+    return units.rename(columns={"emissions_unit_id_epa": "unit_id"})
+
+
+def load_eia_units(year: int, path_prefix: str) -> pd.DataFrame:
+    """Sums OGE's EIA-923 data allocated to generators to each generator's annual and
+    ozone season totals, with the generator's attributes in EIA-860.
+
+    Each generator is a unit with the generator's ID, as eGRID does for generators
+    without an EIA-923 boiler. The sources of the heat input and emissions are "EIA"
+    where they are positive.
+
+    Args:
+        year (int): data year.
+        path_prefix (str): prefix of the outputs folder of the year, e.g. "2024/".
+
+    Returns:
+        pd.DataFrame: one row for each generator in OGE's allocated EIA-923 data, in
+            lb, with the OGE columns of `UNIT_DATA_SOURCES` that EIA-923 and EIA-860
+            have, except the plant's state and name.
+    """
+    keys = ["plant_id_eia", "generator_id"]
+    allocated = pd.read_csv(
+        outputs_folder(f"{path_prefix}eia923_allocated_{year}.csv.zip"),
+        usecols=keys
+        + EIA_UNIT_DATA_COLUMNS
+        + ["report_date", "subplant_id", "prime_mover_code"],
+        dtype={"generator_id": "str"},
+        parse_dates=["report_date"],
+    )
+    dates = load_generator_dates(path_prefix, year)
+    # months before a generator started operating or after it retired have no heat
+    # input or NOx, so their blanks are zeros in the ozone season totals, which are
+    # otherwise blank when unknown
+    seasonal_columns = ["fuel_consumed_mmbtu", "nox_mass_lb"]
+    seasonal_data = fill_zeros_when_not_operating(
+        allocated.merge(dates, on=keys, how="left", validate="m:1"),
+        seasonal_columns,
+    )
+    units = (
+        allocated.groupby(keys)
+        .agg(
+            subplant_id=("subplant_id", "first"),
+            prime_mover_code=("prime_mover_code", "first"),
+            **{
+                column: (column, lambda values: values.sum(min_count=1))
+                for column in EIA_UNIT_DATA_COLUMNS
+            },
+        )
+        .reset_index()
+        .merge(
+            sum_ozone_season_values(seasonal_data, keys, seasonal_columns),
+            on=keys,
+            how="left",
+            validate="1:1",
+        )
+    )
+    for column in EIA_UNIT_DATA_COLUMNS + [
+        "fuel_consumed_mmbtu_ozone_season",
+        "nox_mass_lb_ozone_season",
+    ]:
+        units[f"{column}_source"] = label_positive_values(
+            units[column], DATA_SOURCE_LABELS["EIA"]
+        )
+    units = units.merge(
+        dates[keys + ["generator_operating_year"]],
+        on=keys,
+        how="left",
+        validate="1:1",
+    ).merge(load_eia860_generator_attributes(year), on=keys, how="left", validate="1:1")
+    units = units.rename(
+        columns={
+            "generator_id": "unit_id",
+            "operational_status_code": "operating_status",
+            "generator_operating_year": "operating_year",
+        }
+    )
+    # the unit's fuel is the generator's primary fuel in EIA-860, and each unit is one
+    # generator
+    units["energy_source_code"] = units["energy_source_code_1"]
+    units["generator_count"] = 1
+    units["subplant_id"] = units["subplant_id"].astype("Int64")
+    return units.drop(columns=["energy_source_code_1", "capacity_mw"])
+
+
+def label_positive_values(values: pd.Series, label: str) -> pd.Series:
+    """Labels the positive values of a column with their source, e.g. "EIA", leaving
+    the other values blank.
+
+    Args:
+        values (pd.Series): values whose source is labeled.
+        label (str): source of the positive values.
+
+    Returns:
+        pd.Series: the label where the value is positive, otherwise blank.
+    """
+    return values.gt(0).map({True: label}).astype("object")
 
 
 def list_measurement_codes(
@@ -915,42 +1143,23 @@ def build_generator_table(year: int, path_prefix: str) -> pd.DataFrame:
     keys = ["plant_id_eia", "generator_id"]
     allocated = pd.read_csv(
         outputs_folder(f"{path_prefix}eia923_allocated_{year}.csv.zip"),
-        usecols=keys + ["prime_mover_code", "net_generation_mwh", "report_date"],
+        usecols=keys
+        + ["subplant_id", "prime_mover_code", "net_generation_mwh", "report_date"],
         dtype={"generator_id": "str"},
         parse_dates=["report_date"],
     )
-    dates = (
-        pd.read_csv(
-            outputs_folder(f"{path_prefix}subplant_crosswalk_{year}.csv.zip"),
-            usecols=keys + ["generator_operating_date", "generator_retirement_date"],
-            dtype={"generator_id": "str"},
-            parse_dates=["generator_operating_date", "generator_retirement_date"],
-        )
-        .drop_duplicates(subset=keys)
-        .assign(
-            generator_operating_year=lambda df: df[
-                "generator_operating_date"
-            ].dt.year.astype("Int64"),
-            generator_retirement_year=lambda df: df[
-                "generator_retirement_date"
-            ].dt.year.astype("Int64"),
-        )
-    )
+    dates = load_generator_dates(path_prefix, year)
     # months before a generator started operating or after it retired have no
     # generation, so their blanks are zeros in the ozone season totals, which are
     # otherwise blank when unknown
     seasonal_data = fill_zeros_when_not_operating(
-        allocated.merge(
-            dates[keys + ["generator_operating_date", "generator_retirement_date"]],
-            on=keys,
-            how="left",
-            validate="m:1",
-        ),
+        allocated.merge(dates, on=keys, how="left", validate="m:1"),
         ["net_generation_mwh"],
     )
     generators = (
         allocated.groupby(keys)
         .agg(
+            subplant_id=("subplant_id", "first"),
             prime_mover_code=("prime_mover_code", "first"),
             net_generation_mwh=(
                 "net_generation_mwh",
@@ -965,21 +1174,15 @@ def build_generator_table(year: int, path_prefix: str) -> pd.DataFrame:
             validate="1:1",
         )
     )
+    generators["subplant_id"] = generators["subplant_id"].astype("Int64")
     generators = generators.merge(
         dates[keys + ["generator_operating_year", "generator_retirement_year"]],
         on=keys,
         how="left",
     ).merge(load_plant_names(path_prefix), on="plant_id_eia", how="left")
-    eia860_generators = load_pudl_table(
-        "core_eia860__scd_generators",
-        year=year,
-        columns=keys
-        + ["operational_status_code", "energy_source_code_1", "capacity_mw"],
+    generators = generators.merge(
+        load_eia860_generator_attributes(year), on=keys, how="left"
     )
-    eia860_generators["operational_status_code"] = eia860_generators[
-        "operational_status_code"
-    ].str.upper()
-    generators = generators.merge(eia860_generators, on=keys, how="left")
     table = build_sheet_rows(
         generators,
         GENERATOR_DATA_SOURCES,
@@ -993,27 +1196,282 @@ def build_generator_table(year: int, path_prefix: str) -> pd.DataFrame:
     return table
 
 
+def load_generator_dates(path_prefix: str, year: int) -> pd.DataFrame:
+    """Loads the dates and years that each generator started operating and retired,
+    from OGE's subplant crosswalk.
+
+    Args:
+        path_prefix (str): prefix of the outputs folder of the year, e.g. "2024/".
+        year (int): data year.
+
+    Returns:
+        pd.DataFrame: plant_id_eia, generator_id, generator_operating_date,
+            generator_retirement_date, generator_operating_year and
+            generator_retirement_year of each generator in the crosswalk.
+    """
+    keys = ["plant_id_eia", "generator_id"]
+    dates = pd.read_csv(
+        outputs_folder(f"{path_prefix}subplant_crosswalk_{year}.csv.zip"),
+        usecols=keys + ["generator_operating_date", "generator_retirement_date"],
+        dtype={"generator_id": "str"},
+        parse_dates=["generator_operating_date", "generator_retirement_date"],
+    ).drop_duplicates(subset=keys)
+    dates["generator_operating_year"] = dates[
+        "generator_operating_date"
+    ].dt.year.astype("Int64")
+    dates["generator_retirement_year"] = dates[
+        "generator_retirement_date"
+    ].dt.year.astype("Int64")
+    return dates
+
+
+def load_eia860_generator_attributes(year: int) -> pd.DataFrame:
+    """Loads the status, primary fuel and nameplate capacity of each generator in
+    EIA-860.
+
+    Args:
+        year (int): data year.
+
+    Returns:
+        pd.DataFrame: plant_id_eia, generator_id, operational_status_code (in upper
+            case, as in eGRID), energy_source_code_1 and capacity_mw.
+    """
+    generators = load_pudl_table(
+        "core_eia860__scd_generators",
+        year=year,
+        columns=[
+            "plant_id_eia",
+            "generator_id",
+            "operational_status_code",
+            "energy_source_code_1",
+            "capacity_mw",
+        ],
+    )
+    generators["operational_status_code"] = generators[
+        "operational_status_code"
+    ].str.upper()
+    return generators
+
+
+########################################################################################
+# Subplant sheet
+########################################################################################
+
+
+def build_subplant_table(
+    year: int, path_prefix: str, subplants: pd.DataFrame | None = None
+) -> pd.DataFrame:
+    """Builds the subplant sheet, which is not in eGRID's data file, from OGE's annual
+    subplant data and attributes, with the same data columns as the plant sheet.
+
+    Subplants are the smallest groups of a plant's units and generators whose CEMS and
+    EIA data OGE can match without allocating them. The sheet has the subplants in
+    OGE's results: subplants that did not operate in the year, and whose units and
+    generators are on the unit and generator sheets with zero or blank data, have no
+    row. The plant sheet is summed from the same values (see `build_plant_table`).
+
+    Args:
+        year (int): data year.
+        path_prefix (str): prefix of the outputs and results folders of the year, e.g.
+            "2024/".
+        subplants (pd.DataFrame | None, optional): the values of
+            `load_subplant_values`, which are loaded if not given. Defaults to None.
+
+    Returns:
+        pd.DataFrame: one row for each subplant in OGE's results, in U.S. units, with
+            the columns of `SUBPLANT_DATA_SOURCES` and the sequence number and year.
+    """
+    if subplants is None:
+        subplants = load_subplant_values(year, path_prefix)
+    subplants = add_adjustment_values(subplants)
+    subplants = add_chp_values(subplants)
+    table = build_sheet_rows(
+        subplants,
+        SUBPLANT_DATA_SOURCES,
+        year,
+        "SEQSUBP",
+        ["state", "plant_name_eia", "plant_id_eia", "subplant_id"],
+    )
+    for source_code, value_code in PLANT_SOURCE_VALUES.items():
+        table[source_code] = table[source_code].where(table[value_code].notna())
+    table = convert_mass_to_tons(table, "SUBP", year)
+    table = add_emission_rates_and_resource_mix(table, "SUBP", year)
+    return add_heat_rate(table, "SUBP")
+
+
+def load_subplant_values(year: int, path_prefix: str) -> pd.DataFrame:
+    """This is the coordinating function for loading the values of each subplant that
+    the subplant and plant sheets are built from: OGE's annual subplant data and
+    attributes, the generation by fuel, combustion heat input, ozone season totals and
+    data sources of OGE's monthly subplant data, coal flags, thermal output and the
+    source of the net generation.
+
+    Args:
+        year (int): data year.
+        path_prefix (str): prefix of the outputs and results folders of the year, e.g.
+            "2024/".
+
+    Returns:
+        pd.DataFrame: one row for each subplant in OGE's results, in lb, with the
+            columns that `add_adjustment_values` and `add_chp_values` need.
+    """
+    keys = ["plant_id_eia", "subplant_id"]
+    subplant_data = pd.read_csv(
+        results_folder(f"{path_prefix}plant_data/annual/us_units/subplant_data.csv")
+    )
+    attributes = pd.read_csv(
+        results_folder(f"{path_prefix}plant_data/subplant_attributes.csv"),
+        usecols=keys
+        + [
+            "subplant_primary_fuel",
+            "subplant_primary_prime_mover_code",
+            "capacity_mw",
+        ],
+    )
+    # eGRID's fuel category of each subplant's primary fuel
+    attributes = assign_fuel_category_to_esc(
+        attributes,
+        fuel_category_names=[EGRID_FUEL_CATEGORY],
+        esc_column="subplant_primary_fuel",
+    )
+    attributes["subplant_fuel_category_code"] = attributes[EGRID_FUEL_CATEGORY].map(
+        PLANT_FUEL_CATEGORIES
+    )
+    subplants = subplant_data.merge(attributes, on=keys, how="left", validate="1:1")
+    subplants = subplants.merge(
+        load_plant_names(path_prefix), on="plant_id_eia", how="left", validate="m:1"
+    )
+    subplants = subplants.merge(
+        load_totals_from_subplant_months(path_prefix, year, keys),
+        on=keys,
+        how="left",
+        validate="1:1",
+    )
+    subplants = subplants.merge(
+        load_coal_flags(path_prefix, year, keys), on=keys, how="left", validate="1:1"
+    )
+    subplants = subplants.merge(
+        load_thermal_output(path_prefix, year, keys),
+        on=keys,
+        how="left",
+        validate="1:1",
+    )
+    subplants = subplants.merge(
+        load_net_generation_sources(path_prefix, year, subplant_data),
+        on=keys,
+        how="left",
+        validate="1:1",
+    )
+    subplants["capacity_factor"] = calculate_capacity_factor(
+        subplants["net_generation_mwh"], subplants["capacity_mw"], year
+    )
+    return subplants
+
+
+def load_net_generation_sources(
+    path_prefix: str, year: int, subplant_data: pd.DataFrame
+) -> pd.DataFrame:
+    """Labels the source of each subplant's annual net generation, in eGRID's wording:
+    "EIA" where it matches the subplant's EIA-923 net generation, "EPA/CAPD; EIA"
+    where it does not but EIA-923 data were used, and "EPA/CAPD" where it only comes
+    from CEMS gross generation (see `NET_GENERATION_MATCH_FRACTION`).
+
+    EIA-923 data are used in months whose data come from EIA-923, and in CEMS months
+    whose gross generation was converted to net generation with the subplant's or
+    plant's own EIA-923 data, i.e. any gross-to-net method other than
+    `CEMS_ONLY_NET_GENERATION_METHODS`. A subplant whose net generation matches
+    EIA-923 is labeled "EIA" only if EIA-923 data were used, so that a subplant
+    without EIA-923 data does not match by having none.
+
+    Args:
+        path_prefix (str): prefix of the outputs and results folders of the year, e.g.
+            "2024/".
+        year (int): data year.
+        subplant_data (pd.DataFrame): OGE's annual subplant data, with plant_id_eia,
+            subplant_id and net_generation_mwh.
+
+    Returns:
+        pd.DataFrame: plant_id_eia, subplant_id and net_generation_mwh_source of each
+            subplant, blank where its net generation is blank.
+    """
+    keys = ["plant_id_eia", "subplant_id"]
+    eia923 = (
+        pd.read_csv(
+            outputs_folder(f"{path_prefix}subplant_eia923_{year}.csv.zip"),
+            usecols=keys + ["net_generation_mwh"],
+        )
+        .groupby(keys, dropna=False)["net_generation_mwh"]
+        .sum(min_count=1)
+        .rename("eia923_net_generation_mwh")
+        .reset_index()
+    )
+    metadata = pd.read_csv(
+        results_folder(f"{path_prefix}plant_data/plant_metadata.csv"),
+        usecols=keys + ["data_source", "net_generation_method"],
+    )
+    metadata["uses_eia923"] = (metadata["data_source"] == "EIA") | (
+        metadata["net_generation_method"].notna()
+        & ~metadata["net_generation_method"].isin(CEMS_ONLY_NET_GENERATION_METHODS)
+    )
+    uses_eia923 = (
+        metadata.groupby(keys, dropna=False)["uses_eia923"].any().reset_index()
+    )
+    sources = subplant_data.copy()[keys + ["net_generation_mwh"]]
+    sources = sources.merge(eia923, on=keys, how="left", validate="1:1")
+    sources = sources.merge(uses_eia923, on=keys, how="left", validate="1:1")
+    sources["uses_eia923"] = sources["uses_eia923"].eq(True)
+    # a subplant without EIA-923 net generation has none, i.e. zero, to match
+    difference = (
+        sources["net_generation_mwh"] - sources["eia923_net_generation_mwh"].fillna(0)
+    ).abs()
+    tolerance = np.maximum(
+        NET_GENERATION_MATCH_FRACTION * sources["eia923_net_generation_mwh"].abs(),
+        NET_GENERATION_MATCH_MWH,
+    ).fillna(NET_GENERATION_MATCH_MWH)
+    matches_eia923 = sources["uses_eia923"] & (difference <= tolerance)
+    cems = DATA_SOURCE_LABELS["CEMS"]
+    eia = DATA_SOURCE_LABELS["EIA"]
+    sources["net_generation_mwh_source"] = np.select(
+        [matches_eia923, sources["uses_eia923"]], [eia, f"{cems}; {eia}"], cems
+    )
+    sources["net_generation_mwh_source"] = sources["net_generation_mwh_source"].where(
+        sources["net_generation_mwh"].notna()
+    )
+    return sources[keys + ["net_generation_mwh_source"]]
+
+
 ########################################################################################
 # Plant sheet
 ########################################################################################
 
 
-def build_plant_table(year: int, path_prefix: str) -> pd.DataFrame:
-    """Builds the plant sheet of the eGRID data file from OGE's annual plant data, the
-    generation by fuel, combustion heat input, ozone season totals and data sources of
-    OGE's monthly subplant data, and the biomass and CHP adjustments between OGE's
-    unadjusted and adjusted values.
+def build_plant_table(
+    year: int, path_prefix: str, subplants: pd.DataFrame | None = None
+) -> pd.DataFrame:
+    """Builds the plant sheet of the eGRID data file by summing the values of each
+    plant's subplants, which are also on the subplant sheet, with the plant's
+    attributes from OGE's plant results and EIA-860.
+
+    The biomass and CHP adjustments, CHP values, rates, resource mix and heat rate are
+    calculated from the plant's sums, as they are for subplants. The capacity factor
+    and nonbaseload factor come from OGE's plant results, which calculate them for
+    whole plants.
 
     Args:
         year (int): data year.
         path_prefix (str): prefix of the results folder of the year, e.g. "2024/".
+        subplants (pd.DataFrame | None, optional): the values of
+            `load_subplant_values`, which are loaded if not given. Defaults to None.
 
     Returns:
         pd.DataFrame: one row for each plant in OGE's results, in U.S. units, with the
             columns of `PLANT_DATA_SOURCES` and the sequence number and year.
     """
+    if subplants is None:
+        subplants = load_subplant_values(year, path_prefix)
     plant_data = pd.read_csv(
-        results_folder(f"{path_prefix}plant_data/annual/us_units/plant_data.csv")
+        results_folder(f"{path_prefix}plant_data/annual/us_units/plant_data.csv"),
+        usecols=["plant_id_eia"] + PLANT_RESULT_ATTRIBUTES,
     )
     plant_attributes = pd.read_csv(
         results_folder(f"{path_prefix}plant_data/plant_static_attributes.csv"),
@@ -1042,14 +1500,11 @@ def build_plant_table(year: int, path_prefix: str) -> pd.DataFrame:
     plant_attributes["plant_fuel_category_code"] = plant_attributes[
         EGRID_FUEL_CATEGORY
     ].map(PLANT_FUEL_CATEGORIES)
+    plants = sum_subplants_to_plants(subplants)
     plants = (
-        plant_data.merge(plant_attributes, on="plant_id_eia", how="left")
+        plants.merge(plant_data, on="plant_id_eia", how="left", validate="1:1")
+        .merge(plant_attributes, on="plant_id_eia", how="left")
         .merge(load_ba_reference()[["ba_code", "ba_name"]], on="ba_code", how="left")
-        .merge(
-            load_plant_totals_from_subplants(path_prefix, year),
-            on="plant_id_eia",
-            how="left",
-        )
         .merge(
             load_eia860_plant_attributes(year),
             on="plant_id_eia",
@@ -1061,15 +1516,6 @@ def build_plant_table(year: int, path_prefix: str) -> pd.DataFrame:
     for column in ["state", "plant_name_eia", "county", "latitude", "longitude"]:
         plants[column] = plants[column].fillna(plants[f"{column}_eia860"])
     plants["iso_rto"] = plants["ba_code"].map(BA_ISO_RTO)
-    plants = plants.merge(
-        load_coal_flags(path_prefix, year), on="plant_id_eia", how="left"
-    )
-    plants = plants.merge(
-        load_plant_thermal_output(path_prefix, year),
-        on="plant_id_eia",
-        how="left",
-        validate="1:1",
-    )
     plants = add_adjustment_values(plants)
     plants = add_chp_values(plants)
     table = build_sheet_rows(
@@ -1086,20 +1532,91 @@ def build_plant_table(year: int, path_prefix: str) -> pd.DataFrame:
     # the regional nonbaseload values are summed from this column, so that each
     # region's nonbaseload generation matches the nonbaseload factors of its plants
     table["PLNGENNB"] = table["PLNGENAN"] * table["NBFACTOR"]
-    # combustion heat input per kWh of combustion generation, blank where either is
-    # zero or negative
-    table["PLHTRT"] = (
-        table["PLHTIAN"].where(table["PLHTIAN"] > 0)
-        * 1000
-        / table["PLGENACY"].where(table["PLGENACY"] > 0)
+    return add_heat_rate(table, "PLNT")
+
+
+def sum_subplants_to_plants(subplants: pd.DataFrame) -> pd.DataFrame:
+    """Sums the values of each plant's subplants, combining their data sources and
+    flags.
+
+    The summed columns are OGE's data columns, generation by fuel, combustion and ozone
+    season totals and thermal output. Hg is summed only where every subplant of the
+    plant has Hg, as in OGE's plant results, since a subplant's Hg is blank when it is
+    incomplete. A plant is flagged for coal or pumped storage if any subplant is, and
+    its data sources are all of its subplants' sources.
+
+    Args:
+        subplants (pd.DataFrame): the values of `load_subplant_values`.
+
+    Returns:
+        pd.DataFrame: one row for each plant with subplants, with plant_id_eia and the
+            summed values, sources and flags.
+    """
+    summed_columns = [
+        column
+        for column in subplants.columns
+        if not column.endswith("_source")
+        and column not in HG_DATA_COLUMNS
+        and (
+            column in DATA_COLUMNS
+            or column.startswith(("combustion_", "net_generation_mwh"))
+            or column.endswith("_ozone_season")
+            or column == "gross_thermal_output_for_heating_mmbtu"
+        )
+    ]
+    source_columns = [
+        column
+        for column in subplants.columns
+        if column.endswith("_source") and column != "net_generation_mwh_source"
+    ]
+    plants = (
+        subplants.groupby("plant_id_eia", dropna=False)[summed_columns]
+        .sum(min_count=1)
+        .reset_index()
     )
-    return table
+    # Hg is blank unless every subplant has Hg, so the sum covers the whole plant
+    hg = subplants.groupby("plant_id_eia", dropna=False)[HG_DATA_COLUMNS].agg(
+        lambda values: values.sum() if values.notna().all() else np.nan
+    )
+    plants = plants.merge(hg.reset_index(), on="plant_id_eia", validate="1:1")
+    flags = (
+        subplants[["plant_id_eia", "coal_flag", "pumped_storage_flag"]]
+        .set_index("plant_id_eia")
+        .eq("Yes")
+        .groupby("plant_id_eia", dropna=False)
+        .any()
+        .replace({True: "Yes", False: None})
+        .reset_index()
+    )
+    plants = plants.merge(flags, on="plant_id_eia", validate="1:1")
+    sources = subplants.groupby("plant_id_eia", dropna=False)[source_columns].agg(
+        combine_data_sources
+    )
+    return plants.merge(sources.reset_index(), on="plant_id_eia", validate="1:1")
 
 
-def load_plant_totals_from_subplants(path_prefix: str, year: int) -> pd.DataFrame:
-    """Sums OGE's monthly subplant data to each plant's generation by eGRID fuel group,
-    combustion heat input and ozone season totals, and lists the data sources of each
-    plant's heat input and emissions.
+def combine_data_sources(sources: pd.Series) -> str | None:
+    """Combines lists of data sources, e.g. "EPA/CAPD" and "EPA/CAPD; EIA", into one
+    list in the order of `DATA_SOURCE_LABELS`.
+
+    Args:
+        sources (pd.Series): lists of sources separated by "; ", blank where a value
+            has no source.
+
+    Returns:
+        str | None: the combined list, or None if no value has a source.
+    """
+    labels = set("; ".join(sources.dropna()).split("; ")) - {""}
+    ordered = [label for label in DATA_SOURCE_LABELS.values() if label in labels]
+    return "; ".join(ordered) or None
+
+
+def load_totals_from_subplant_months(
+    path_prefix: str, year: int, keys: list[str]
+) -> pd.DataFrame:
+    """Sums OGE's monthly subplant data to each plant's or subplant's generation by
+    eGRID fuel group, combustion heat input and ozone season totals, and lists the
+    data sources of its heat input and emissions.
 
     Each subplant's net generation is split among the fuels it generated from in
     EIA-923, and its heat input among the fuels it consumed in EIA-923 (see
@@ -1111,15 +1628,17 @@ def load_plant_totals_from_subplants(path_prefix: str, year: int) -> pd.DataFram
         path_prefix (str): prefix of the outputs and results folders of the year, e.g.
             "2024/".
         year (int): data year.
+        keys (list[str]): columns identifying each group to sum: ["plant_id_eia"] for
+            plants, or ["plant_id_eia", "subplant_id"] for subplants.
 
     Returns:
-        pd.DataFrame: plant_id_eia, the net generation of each fuel group of
+        pd.DataFrame: the keys, the net generation of each fuel group of
             `GENERATION_BY_FUEL_CODES` (e.g. "net_generation_mwh_coal"), the
             combustion heat input (e.g. "combustion_fuel_consumed_mmbtu"), the ozone
             season totals of heat input, net generation, NOx and combustion heat input
             (with "_ozone_season" added to their column names), the data sources of
             the heat input and emissions (e.g. "nox_mass_lb_source"), and "Yes" in
-            pumped_storage_flag for plants with a pumped storage subplant.
+            pumped_storage_flag for groups with a pumped storage subplant.
     """
     heat_input_columns = ["fuel_consumed_mmbtu", "fuel_consumed_for_electricity_mmbtu"]
     ozone_season_columns = heat_input_columns + [
@@ -1132,10 +1651,10 @@ def load_plant_totals_from_subplants(path_prefix: str, year: int) -> pd.DataFram
         f"{pollutant}_mass_lb"
         for pollutant in ["so2", "co2", "ch4", "n2o", "co2e", "hg"]
     ]
-    keys = ["plant_id_eia", "subplant_id", "report_date"]
+    month_keys = ["plant_id_eia", "subplant_id", "report_date"]
     subplants = pd.read_csv(
         results_folder(f"{path_prefix}plant_data/monthly/us_units/subplant_data.csv"),
-        usecols=keys + ozone_season_columns + source_columns,
+        usecols=month_keys + ozone_season_columns + source_columns,
         parse_dates=["report_date"],
     ).merge(
         load_subplant_fuel_categories(path_prefix),
@@ -1159,10 +1678,10 @@ def load_plant_totals_from_subplants(path_prefix: str, year: int) -> pd.DataFram
     subplants = subplants.merge(
         pd.read_csv(
             results_folder(f"{path_prefix}plant_data/plant_metadata.csv"),
-            usecols=keys + ["data_source"],
+            usecols=month_keys + ["data_source"],
             parse_dates=["report_date"],
         ),
-        on=keys,
+        on=month_keys,
         how="left",
         validate="1:1",
     )
@@ -1186,7 +1705,7 @@ def load_plant_totals_from_subplants(path_prefix: str, year: int) -> pd.DataFram
         + ["net_generation_mwh_combustion"]
     )
     totals = (
-        subplants.groupby("plant_id_eia", dropna=False)[
+        subplants.groupby(keys, dropna=False)[
             generation_columns
             + [f"combustion_{column}" for column in heat_input_columns]
         ]
@@ -1203,10 +1722,10 @@ def load_plant_totals_from_subplants(path_prefix: str, year: int) -> pd.DataFram
                     ),
                     seasonal_columns,
                 ),
-                ["plant_id_eia"],
+                keys,
                 seasonal_columns,
             ),
-            on="plant_id_eia",
+            on=keys,
             how="left",
             validate="1:1",
         )
@@ -1219,23 +1738,25 @@ def load_plant_totals_from_subplants(path_prefix: str, year: int) -> pd.DataFram
             pumped_storage_flag=subplants["subplant_primary_prime_mover_code"]
             == PUMPED_STORAGE_PRIME_MOVER,
         )
-        .groupby("plant_id_eia", dropna=False)[["pumped_storage_flag"]]
+        .groupby(keys, dropna=False)[["pumped_storage_flag"]]
         .any()
     )
     totals = totals.merge(
         flags.replace({True: "Yes", False: None}).reset_index(),
-        on="plant_id_eia",
+        on=keys,
         how="left",
     )
     for column in ["nox_mass_lb", "fuel_consumed_mmbtu"] + source_columns:
         totals = totals.merge(
-            list_data_sources(subplants, column), on="plant_id_eia", how="left"
+            list_data_sources(subplants, column, keys), on=keys, how="left"
         )
     ozone_season = subplants["report_date"].dt.month.isin(OZONE_SEASON_MONTHS)
     for column in ["nox_mass_lb", "fuel_consumed_mmbtu"]:
         totals = totals.merge(
-            list_data_sources(subplants[ozone_season], column, "_ozone_season"),
-            on="plant_id_eia",
+            list_data_sources(
+                subplants[ozone_season], column, keys, suffix="_ozone_season"
+            ),
+            on=keys,
             how="left",
         )
     return totals
@@ -1437,27 +1958,26 @@ def load_subplant_operating_dates(path_prefix: str, year: int) -> pd.DataFrame:
     )
 
 
-def load_coal_flags(path_prefix: str, year: int) -> pd.DataFrame:
-    """Flags the plants that burned coal or generated electricity from coal in OGE's
-    EIA-923 data by subplant and energy source, including plants whose coal is not
-    their subplants' primary fuel.
+def load_coal_flags(path_prefix: str, year: int, keys: list[str]) -> pd.DataFrame:
+    """Flags the plants or subplants that burned coal or generated electricity from
+    coal in OGE's EIA-923 data by subplant and energy source, including those whose
+    coal is not their primary fuel.
 
     Args:
         path_prefix (str): prefix of the outputs folder of the year, e.g. "2024/".
         year (int): data year.
+        keys (list[str]): columns identifying each plant or subplant, e.g.
+            ["plant_id_eia"].
 
     Returns:
-        pd.DataFrame: plant_id_eia and coal_flag ("Yes") of each plant with coal.
+        pd.DataFrame: the keys and coal_flag ("Yes") of each plant or subplant with
+            coal.
     """
     eia923 = assign_fuel_category_to_esc(
         pd.read_csv(
             outputs_folder(f"{path_prefix}subplant_eia923_{year}.csv.zip"),
-            usecols=[
-                "plant_id_eia",
-                "energy_source_code",
-                "fuel_consumed_mmbtu",
-                "net_generation_mwh",
-            ],
+            usecols=keys
+            + ["energy_source_code", "fuel_consumed_mmbtu", "net_generation_mwh"],
         ),
         fuel_category_names=[EGRID_FUEL_CATEGORY],
     )
@@ -1465,32 +1985,31 @@ def load_coal_flags(path_prefix: str, year: int) -> pd.DataFrame:
         eia923[EGRID_FUEL_CATEGORY].isin(EGRID_FUEL_GROUPS["coal"])
         & ((eia923["fuel_consumed_mmbtu"] > 0) | (eia923["net_generation_mwh"] > 0))
     ]
-    return pd.DataFrame(
-        {"plant_id_eia": coal["plant_id_eia"].unique(), "coal_flag": "Yes"}
-    )
+    return coal[keys].drop_duplicates().assign(coal_flag="Yes")
 
 
-def load_plant_thermal_output(path_prefix: str, year: int) -> pd.DataFrame:
-    """Sums the gross thermal output of each CHP plant from OGE's electric allocation
-    factors, which is eGRID's definition of useful thermal output: 80% of the fuel not
-    consumed for electricity, from EIA-923 data.
+def load_thermal_output(path_prefix: str, year: int, keys: list[str]) -> pd.DataFrame:
+    """Sums the gross thermal output of each CHP plant or subplant from OGE's electric
+    allocation factors, which is eGRID's definition of useful thermal output: 80% of
+    the fuel not consumed for electricity, from EIA-923 data.
 
     Args:
         path_prefix (str): prefix of the outputs folder of the year, e.g. "2024/".
         year (int): data year.
+        keys (list[str]): columns identifying each plant or subplant, e.g.
+            ["plant_id_eia"].
 
     Returns:
-        pd.DataFrame: plant_id_eia and gross_thermal_output_for_heating_mmbtu of each
-            plant in the electric allocation factors file, which has only CHP plants.
+        pd.DataFrame: the keys and gross_thermal_output_for_heating_mmbtu of each
+            plant or subplant in the electric allocation factors file, which has only
+            CHP plants.
     """
     factors = pd.read_csv(
         outputs_folder(f"{path_prefix}electric_allocation_factors_{year}.csv.zip"),
-        usecols=["plant_id_eia", "gross_thermal_output_for_heating_mmbtu"],
+        usecols=keys + ["gross_thermal_output_for_heating_mmbtu"],
     )
     thermal_output = (
-        factors.groupby("plant_id_eia", dropna=False)[
-            "gross_thermal_output_for_heating_mmbtu"
-        ]
+        factors.groupby(keys, dropna=False)["gross_thermal_output_for_heating_mmbtu"]
         .sum(min_count=1)
         .reset_index()
     )
@@ -1498,26 +2017,29 @@ def load_plant_thermal_output(path_prefix: str, year: int) -> pd.DataFrame:
 
 
 def list_data_sources(
-    subplants: pd.DataFrame, column: str, suffix: str = ""
+    subplants: pd.DataFrame, column: str, keys: list[str], suffix: str = ""
 ) -> pd.DataFrame:
-    """Lists the data sources of each plant's value of a column, i.e. the sources of
-    the subplant-months where the value is positive, e.g. "EPA/CAPD; EIA".
+    """Lists the data sources of each plant's or subplant's value of a column, i.e. the
+    sources of the subplant-months where the value is positive, e.g. "EPA/CAPD; EIA".
 
     Args:
-        subplants (pd.DataFrame): monthly subplant data with plant_id_eia, the column
-            and a "data_source" column of eGRID labels.
+        subplants (pd.DataFrame): monthly subplant data with the keys, the column and
+            a "data_source" column of eGRID labels.
         column (str): column whose sources are listed.
+        keys (list[str]): columns identifying each plant or subplant, e.g.
+            ["plant_id_eia"].
         suffix (str, optional): added to the column name of the result, e.g.
             "_ozone_season". Defaults to "".
 
     Returns:
-        pd.DataFrame: plant_id_eia and the sources, in a column named after the column
-            with the suffix and "_source". Plants without a positive value are left out.
+        pd.DataFrame: the keys and the sources, in a column named after the column
+            with the suffix and "_source". Plants or subplants without a positive
+            value are left out.
     """
     order = list(DATA_SOURCE_LABELS.values())
     return (
         subplants.loc[subplants[column] > 0]
-        .groupby("plant_id_eia")["data_source"]
+        .groupby(keys)["data_source"]
         .agg(
             lambda sources: "; ".join(
                 sorted(sources.dropna().unique(), key=order.index)
@@ -1597,13 +2119,13 @@ def add_adjustment_values(plants: pd.DataFrame) -> pd.DataFrame:
     minus both adjustments. A plant is flagged where OGE adjusted it.
 
     Args:
-        plants (pd.DataFrame): annual plant data with OGE's unadjusted and adjusted
+        plants (pd.DataFrame): annual plant or subplant data with OGE's unadjusted and adjusted
             columns, and the ozone season and combustion totals of
-            `load_plant_totals_from_subplants()`.
+            `load_totals_from_subplant_months()`.
 
     Returns:
-        pd.DataFrame: the plant data with the adjustment and flag columns of
-            `PLANT_DATA_SOURCES`.
+        pd.DataFrame: the data with the adjustment and flag columns of
+            `PLANT_DATA_SOURCES`, for plants or subplants.
     """
     plants = plants.copy()
     for pollutant in ADJUSTED_POLLUTANTS:
@@ -1641,7 +2163,7 @@ def add_chp_values(plants: pd.DataFrame) -> pd.DataFrame:
     eGRID.
 
     The useful thermal output is eGRID's definition (gross thermal output, from
-    `load_plant_thermal_output()`). The power to heat ratio is the plant's net
+    `load_thermal_output()`). The power to heat ratio is the plant's net
     generation in MMBtu divided by its useful thermal output, blank where the thermal
     output is zero or negative. The electric allocation factor is the share of the
     plant's fuel that OGE allocated to electricity, which is the fuel-weighted average
@@ -1649,12 +2171,13 @@ def add_chp_values(plants: pd.DataFrame) -> pd.DataFrame:
     emissions. eGRID instead calculates one factor from each plant's annual totals.
 
     Args:
-        plants (pd.DataFrame): annual plant data with the CHP flag of
+        plants (pd.DataFrame): annual plant or subplant data with the CHP flag of
             `add_adjustment_values()` and the gross thermal output of
-            `load_plant_thermal_output()`.
+            `load_thermal_output()`.
 
     Returns:
-        pd.DataFrame: the plant data with the CHP columns of `PLANT_DATA_SOURCES`.
+        pd.DataFrame: the data with the CHP columns of `PLANT_DATA_SOURCES`, for
+            plants or subplants.
     """
     plants = plants.copy()
     chp = plants["chp_adjustment_flag"] == "Yes"
@@ -2067,33 +2590,94 @@ def calculate_nonbaseload_values(sums: pd.DataFrame) -> pd.DataFrame:
     return values
 
 
-def add_plant_unit_values(tables: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
-    """Fills the values of the plant sheet that come from the plant's rows on the unit
-    and generator sheets: the number of units and generators, and the CAPD flag.
+def add_unit_and_generator_counts(
+    tables: dict[str, pd.DataFrame],
+) -> dict[str, pd.DataFrame]:
+    """Fills the values of the plant and subplant sheets that come from their rows on
+    the unit and generator sheets: the number of units and generators, the CAPD flag,
+    and on the subplant sheet, the EPA IDs of the subplant's CAMPD units and the IDs of
+    its generators. As in eGRID, a plant's number of units counts all of its rows on
+    the unit sheet, including generators of plants that don't report to CAMPD, while a
+    subplant's counts only its CAMPD units.
 
-    The unit sheet has CEMS units only, so plants without CEMS units have no units. A
-    plant is flagged as reporting to EPA's Clean Air Markets Division if it has units
-    on the unit sheet, including plants whose CEMS data only covers some of their
-    subplants or months, whose plant-level values then come partly from EIA.
+    As in eGRID, the units of a plant include its CEMS units and the generators whose
+    data come from EIA-923 (see `build_unit_table`). A plant or subplant is flagged as
+    reporting to EPA's Clean Air Markets Division if it has CEMS units, including
+    plants whose CEMS data only covers some of their subplants or months, whose
+    values then come partly from EIA.
 
     Args:
-        tables (dict[str, pd.DataFrame]): tables of the sheets, including UNT, GEN and
-            PLNT.
+        tables (dict[str, pd.DataFrame]): tables of the sheets, including UNT, GEN,
+            SUBP and PLNT.
 
     Returns:
-        dict[str, pd.DataFrame]: the tables, with the plant sheet's counts and CAPD
-            flag.
+        dict[str, pd.DataFrame]: the tables, with the counts and CAPD flags of the
+            plant and subplant sheets.
     """
     tables = tables.copy()
-    plants = tables["PLNT"]
-    tables["PLNT"] = plants.assign(
-        NUMUNT=plants["ORISPL"].map(tables["UNT"]["ORISPL"].value_counts()).fillna(0),
-        NUMGEN=plants["ORISPL"].map(tables["GEN"]["ORISPL"].value_counts()).fillna(0),
-        CAPDFLAG=plants["ORISPL"]
-        .isin(tables["UNT"]["ORISPL"])
-        .map({True: "Yes", False: None}),
+    # only the units that report to CAMPD have EPA unit IDs; the others have generator
+    # IDs, and are listed and counted with the generators on the subplant sheet
+    units = tables["UNT"].assign(
+        EPA_UNITID=tables["UNT"]["UNITID"].where(tables["UNT"]["CAPDFLAG"] == "Yes")
     )
+    # as in eGRID, a plant's units are all of its rows on the unit sheet, while a
+    # subplant's are its CAMPD units
+    unit_ids = {"PLNT": "UNITID", "SUBP": "EPA_UNITID"}
+    for sheet, keys in [("PLNT", ["ORISPL"]), ("SUBP", ["ORISPL", "SUBPID"])]:
+        # the lists of IDs are only on the subplant sheet, and are dropped from the
+        # plant sheet with the other columns it doesn't have
+        sheet_units = (
+            units.groupby(keys)
+            .agg(
+                NUMUNT=(unit_ids[sheet], "count"),
+                UNITIDS=("EPA_UNITID", list_ids),
+                CAPDFLAG=("CAPDFLAG", lambda flags: (flags == "Yes").any()),
+            )
+            .reset_index()
+        )
+        sheet_units["CAPDFLAG"] = sheet_units["CAPDFLAG"].map(
+            {True: "Yes", False: None}
+        )
+        generators = (
+            tables["GEN"]
+            .groupby(keys)
+            .agg(NUMGEN=("GENID", "size"), GENIDS=("GENID", list_ids))
+            .reset_index()
+        )
+        rows = tables[sheet].drop(
+            columns=["NUMUNT", "NUMGEN", "UNITIDS", "GENIDS", "CAPDFLAG"],
+            errors="ignore",
+        )
+        rows = rows.merge(sheet_units, on=keys, how="left", validate="1:1")
+        rows = rows.merge(generators, on=keys, how="left", validate="1:1")
+        # plants and subplants without units or generators on those sheets have none
+        rows[["NUMUNT", "NUMGEN"]] = rows[["NUMUNT", "NUMGEN"]].fillna(0)
+        tables[sheet] = rows
     return tables
+
+
+def list_ids(ids: pd.Series) -> str | None:
+    """Lists the IDs of a subplant's units or generators, e.g. "1, 2, 10, GT1", sorted
+    with their numbers in numeric order.
+
+    Args:
+        ids (pd.Series): unit or generator IDs.
+
+    Returns:
+        str | None: the unique IDs, separated by ", ", or None if there are none.
+    """
+    listed = ", ".join(
+        sorted(
+            ids.dropna().astype(str).unique(),
+            # splitting on digits alternates text and numbers, starting with text, so
+            # the parts of any two IDs compare text to text and numbers to numbers
+            key=lambda id_: [
+                int(part) if part.isdigit() else part
+                for part in re.split(r"(\d+)", id_)
+            ],
+        )
+    )
+    return listed or None
 
 
 ########################################################################################
@@ -2213,8 +2797,8 @@ def build_sheet_rows(
 def add_emission_rates_and_resource_mix(
     table: pd.DataFrame, sheet: str, year: int
 ) -> pd.DataFrame:
-    """Adds the emission rates and resource mix to the plant sheet or a regional sheet, from
-    the sheet's emissions, heat input and generation.
+    """Adds the emission rates and resource mix to the plant, subplant or a regional
+    sheet, from the sheet's emissions, heat input and generation.
 
     Rates are in lb per MWh or MMBtu, and are blank where the denominator is zero or
     negative, as in eGRID. Each fuel's share of the resource mix is its positive
@@ -2225,14 +2809,14 @@ def add_emission_rates_and_resource_mix(
     Args:
         table (pd.DataFrame): table of the sheet with masses in the units of eGRID's
             columns.
-        sheet (str): "PLNT", "ST", "BA", "NRL" or "US".
+        sheet (str): a sheet of `DATA_COLUMN_PREFIXES`, e.g. "PLNT" or "BA".
         year (int): data year.
 
     Returns:
         pd.DataFrame: the table with the emission rate and resource mix columns.
     """
     table = table.copy()
-    prefix = "PL" if sheet == "PLNT" else REGION_SHEETS[sheet][0]
+    prefix = DATA_COLUMN_PREFIXES[sheet]
     masses_lb = convert_mass_to_lb(table, sheet, year)
 
     def rate(mass: pd.Series, denominator: pd.Series) -> pd.Series:
@@ -2265,6 +2849,28 @@ def add_emission_rates_and_resource_mix(
         )
         table[prefix + mix_code] = positive_generation / total.where(total > 0)
     return table.drop(columns=f"{prefix}{OZONE_COMBUSTION_GENERATION}")
+
+
+def add_heat_rate(table: pd.DataFrame, sheet: str) -> pd.DataFrame:
+    """Adds the heat rate of the plant or subplant sheet: combustion heat input per kWh
+    of combustion generation, in Btu/kWh, blank where either is zero or negative.
+
+    Args:
+        table (pd.DataFrame): table of the sheet, with its combustion heat input
+            (e.g. PLHTIAN) and combustion generation (e.g. PLGENACY).
+        sheet (str): "PLNT" or "SUBP".
+
+    Returns:
+        pd.DataFrame: the table with the heat rate column, e.g. PLHTRT.
+    """
+    table = table.copy()
+    prefix = DATA_COLUMN_PREFIXES[sheet]
+    heat_input = table[f"{prefix}HTIAN"]
+    generation = table[f"{prefix}GENACY"]
+    table[f"{prefix}HTRT"] = (
+        heat_input.where(heat_input > 0) * 1000 / generation.where(generation > 0)
+    )
+    return table
 
 
 def calculate_fuel_type_rates(
