@@ -538,3 +538,69 @@ def test_aggregate_cems_to_subplant_only_sums_complete_hg():
         result["hg_mass_lb"].to_numpy(), [0.3, np.nan, 0, np.nan, np.nan]
     )
     assert result["fuel_consumed_mmbtu"].tolist() == [20, 20, 0, 0, 10]
+
+
+@pytest.fixture
+def plant_6559_allocated() -> pd.DataFrame:
+    """Allocated EIA-923 data for plant 6559 in 2025, with the double-counted GT/NG row
+    allocated to generator GT8 over two months, and another plant with a generator also
+    called GT8, which should never be removed.
+    """
+    return pd.DataFrame(
+        {
+            "report_date": pd.to_datetime(
+                ["2025-01-01", "2025-02-01", "2025-01-01", "2025-01-01"]
+            ),
+            "plant_id_eia": [6559, 6559, 6559, 1],
+            "generator_id": ["GT8", "GT8", "10", "GT8"],
+            "net_generation_mwh": [443_000.0, 443_676.0, 323_802.0, 50.0],
+            "fuel_consumed_mmbtu": [3_300_000.0, 3_357_791.0, 3_327_876.0, 500.0],
+        }
+    )
+
+
+def test_remove_double_counted_data_for_plant_6559(plant_6559_allocated, caplog):
+    """Plant 6559's GT8 data should be removed in 2025 while it still matches the values
+    that double count the plant's total, and the other generators and plants kept.
+    """
+    with caplog.at_level("WARNING"):
+        corrected = data_cleaning.remove_double_counted_data_for_plant_6559(
+            plant_6559_allocated, 2025
+        )
+    # both months of plant 6559's GT8 are removed
+    assert corrected[["plant_id_eia", "generator_id"]].values.tolist() == [
+        [6559, "10"],
+        [1, "GT8"],
+    ]
+    # no warning that the data may have been corrected upstream
+    assert caplog.text == ""
+
+
+def test_remove_double_counted_data_for_plant_6559_other_year(plant_6559_allocated):
+    """The data should not change in years other than 2025, which are not affected."""
+    corrected = data_cleaning.remove_double_counted_data_for_plant_6559(
+        plant_6559_allocated, 2024
+    )
+    pd.testing.assert_frame_equal(corrected, plant_6559_allocated)
+
+
+@pytest.mark.parametrize("corrected_generation_mwh", [12_000.0, None])
+def test_remove_double_counted_data_for_plant_6559_corrected_upstream(
+    plant_6559_allocated, caplog, corrected_generation_mwh
+):
+    """When GT8's data no longer matches the double-counted values, it should be kept
+    and a warning logged, so we know that EIA may have corrected the data and the
+    correction can be removed.
+
+    The scenarios are a corrected value, and missing data (e.g. if EIA removes the row).
+    """
+    is_gt8 = (plant_6559_allocated["plant_id_eia"] == 6559) & (
+        plant_6559_allocated["generator_id"] == "GT8"
+    )
+    plant_6559_allocated.loc[is_gt8, "net_generation_mwh"] = corrected_generation_mwh
+    with caplog.at_level("WARNING"):
+        corrected = data_cleaning.remove_double_counted_data_for_plant_6559(
+            plant_6559_allocated, 2025
+        )
+    pd.testing.assert_frame_equal(corrected, plant_6559_allocated)
+    assert "EIA may have corrected the data" in caplog.text
