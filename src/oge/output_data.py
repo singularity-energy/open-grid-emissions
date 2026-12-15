@@ -267,9 +267,16 @@ def output_to_results(
     validation.test_for_negative_values(df, year)
     # Check that there are no missing values. Energy storage data is only reported for
     # energy storage resources, and Hg data is only reported for some subplants, so
-    # they are expected to be missing for other resources
+    # they are expected to be missing for other resources. Generated emission rates
+    # are blank where there are emissions but net generation is zero or negative, and
+    # are otherwise only missing where the mass or net generation is missing, which is
+    # already flagged for those columns
     validation.test_for_missing_values(
-        df, skip_cols=STORAGE_DATA_COLUMNS + HG_DATA_COLUMNS + PLANT_FACTOR_COLUMNS
+        df,
+        skip_cols=STORAGE_DATA_COLUMNS
+        + HG_DATA_COLUMNS
+        + PLANT_FACTOR_COLUMNS
+        + GENERATED_EMISSION_RATE_COLS,
     )
 
     if not skip_outputs:
@@ -1137,30 +1144,34 @@ def calculate_residual_mix(
 def add_generated_emission_rate_columns(df: pd.DataFrame) -> pd.DataFrame:
     """Add generated emission rate columns to the input data frame.
 
+    Each rate is the mass of emissions divided by net generation, following eGRID:
+
+    * where net generation is positive, the rate is mass / net generation.
+    * where the mass is zero, the rate is zero, whatever the net generation, since the
+      resource didn't emit anything.
+    * where there are emissions but net generation is zero or negative, the rate is
+      blank, since a rate per MWh generated isn't meaningful.
+
+    Where the mass is missing, the rate is also missing, so that it gets flagged by
+    our validation checks.
+
     Args:
         df (pd.DataFrame): data frame with emission data.
 
     Returns:
         pd.DataFrame: data frame with the additional generated emission rate columns.
     """
+    positive_generation = df["net_generation_mwh"] > 0
     for emission_type in ["_for_electricity", "_for_electricity_adjusted"]:
         for emission in ["co2", "ch4", "n2o", "co2e", "nox", "so2"]:
             col_name = f"generated_{emission}_rate_lb_per_mwh{emission_type}"
-            df[col_name] = (
-                (df[f"{emission}_mass_lb{emission_type}"] / df["net_generation_mwh"])
-                .replace(np.inf, np.NaN)
-                .replace(-np.inf, np.NaN)
-            )
-            # where the rate is missing because of a divide by zero (i.e.
-            # net_generation_mwh is zero), replace the emission rate with
-            # zero. We want to keep all other NAs so that they get flagged
-            # by our validation checks since this indicates an unexpected
-            # issue
-            df.loc[df["net_generation_mwh"] == 0, col_name] = df.loc[
-                df["net_generation_mwh"] == 0, col_name
-            ].fillna(0)
-            # Set negative rates to zero, following eGRID methodology
-            df.loc[df[col_name] < 0, col_name] = 0
+            mass = df[f"{emission}_mass_lb{emission_type}"]
+            # only divide where net generation is positive, which leaves the rate
+            # blank everywhere else
+            df[col_name] = (mass / df["net_generation_mwh"]).where(positive_generation)
+            # a resource with no emissions has a rate of zero, even if its net
+            # generation is zero or negative
+            df.loc[mass == 0, col_name] = 0.0
     return df
 
 

@@ -431,24 +431,29 @@ def test_fuel_type_map_covers_every_energy_source():
     assert set(ENERGY_SOURCES) <= set(FUEL_TYPE_MAP)
 
 
-@pytest.mark.parametrize("has_storage_row", [True, False])
+@pytest.mark.parametrize("storage_row", ["zero", "blank", "missing"])
 def test_get_average_emission_factors_uses_zero_for_storage(
-    has_storage_row, tmp_path, monkeypatch
+    storage_row, tmp_path, monkeypatch
 ):
     """EIA-930 storage energy sources should get the US storage fleet's emission rate,
-    which is zero, and zero if the US fleet data has no storage row.
+    which is zero, and zero if the US fleet data has no storage row or its rate is
+    blank.
 
     These rates apply to BAs outside of the US. Storage has no direct emissions, and
     emissions from the electricity used to charge it aren't tracked through storage
-    yet, so the average rate of all generation would overstate them.
+    yet, so the average rate of all generation would overstate them. The storage rate
+    is blank if storage had some emissions but negative net generation, and a blank
+    factor would make the BA's emissions blank, which are then treated as zero.
     """
     columns = [
         consumed.get_pollutant_rate_column_name(pol, adjustment, generated=True)
         for pol in consumed.POLLUTANTS
         for adjustment in consumed.ADJUSTMENTS
     ]
-    rates = {"total": 800.0, "geothermal": 50.0, "solar": 0.0, "storage": -0.0}
-    if not has_storage_row:
+    rates = {"total": 800.0, "geothermal": 50.0, "solar": 0.0, "storage": 0.0}
+    if storage_row == "blank":
+        rates["storage"] = np.nan
+    elif storage_row == "missing":
         del rates["storage"]
     us_fleet = pd.DataFrame(
         {column: list(rates.values()) for column in columns},
