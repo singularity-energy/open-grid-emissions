@@ -306,7 +306,17 @@ GENERATOR_DATA_SOURCES = {
     "GENSTAT": "operational_status_code",
     "FUELG1": "energy_source_code_1",
     "NAMEPCAP": "capacity_mw",
+    "NUMBLR": "boiler_count",
+    "GENERSRC": "net_generation_mwh_source",
 }
+# source of every generator's net generation, in eGRID's wording: OGE's generator data
+# is EIA-923's generation and fuel data allocated to generators by PUDL, which uses
+# EIA-923's generator data only to allocate it
+GENERATOR_GENERATION_SOURCE = "Distributed from EIA-923 Generation and Fuel"
+# source of the boiler-generator associations that eGRID counts boilers from: the
+# associations that EIA-860 reports. PUDL's inferred associations can list other
+# generators, such as a combined cycle unit's combustion turbines, as boilers
+EIA860_BOILER_GENERATOR_SOURCE = "eia860_org"
 
 # OGE column for each column of the plant sheet that holds the same quantity. Plant
 # attributes come from OGE's plant attributes, or from EIA-860 when OGE does not have
@@ -1131,6 +1141,12 @@ def build_generator_table(year: int, path_prefix: str) -> pd.DataFrame:
     """Builds the generator sheet of the eGRID data file from OGE's EIA-923 data
     allocated to generators and the generator attributes in EIA-860.
 
+    The source of each generator's net generation is EIA-923's generation and fuel
+    data, which PUDL allocates to generators, and is blank where the generator has no
+    net generation. The number of associated boilers counts the boilers associated
+    with the generator in EIA-860, and is blank for generators without any, as in
+    eGRID.
+
     Args:
         year (int): data year.
         path_prefix (str): prefix of the outputs and results folders of the year, e.g.
@@ -1183,6 +1199,13 @@ def build_generator_table(year: int, path_prefix: str) -> pd.DataFrame:
     generators = generators.merge(
         load_eia860_generator_attributes(year), on=keys, how="left"
     )
+    generators = generators.merge(
+        count_generator_boilers(year), on=keys, how="left", validate="1:1"
+    )
+    generators["net_generation_mwh_source"] = GENERATOR_GENERATION_SOURCE
+    generators["net_generation_mwh_source"] = generators[
+        "net_generation_mwh_source"
+    ].where(generators["net_generation_mwh"].notna())
     table = build_sheet_rows(
         generators,
         GENERATOR_DATA_SOURCES,
@@ -1194,6 +1217,52 @@ def build_generator_table(year: int, path_prefix: str) -> pd.DataFrame:
         table["GENNTAN"], table["NAMEPCAP"], year
     )
     return table
+
+
+def count_generator_boilers(year: int) -> pd.DataFrame:
+    """Counts the boilers associated with each generator in EIA-860's boiler-generator
+    associations, as eGRID does.
+
+    PUDL's association table adds associations that PUDL infers, and boilers that
+    EIA-860 doesn't report, such as a combined cycle unit's combustion turbines listed
+    as boilers of its steam turbine. Both are left out: the associations by their
+    source, and the boilers because they have no status in EIA-860's boiler data.
+
+    Args:
+        year (int): data year.
+
+    Returns:
+        pd.DataFrame: plant_id_eia, generator_id and boiler_count of each generator
+            with associated boilers.
+    """
+    keys = ["plant_id_eia", "generator_id"]
+    associations = load_pudl_table(
+        "core_eia860__assn_boiler_generator",
+        year=year,
+        columns=keys + ["boiler_id", "bga_source"],
+    )
+    associations = associations[
+        associations["bga_source"] == EIA860_BOILER_GENERATOR_SOURCE
+    ]
+    boilers = load_pudl_table(
+        "core_eia860__scd_boilers",
+        year=year,
+        columns=["plant_id_eia", "boiler_id", "boiler_status"],
+    )
+    boilers = boilers.loc[
+        boilers["boiler_status"].notna(), ["plant_id_eia", "boiler_id"]
+    ].drop_duplicates()
+    associations = associations.merge(
+        boilers, on=["plant_id_eia", "boiler_id"], how="inner", validate="m:1"
+    )
+    counts = (
+        associations.groupby(keys, dropna=False)["boiler_id"]
+        .nunique()
+        .rename("boiler_count")
+        .reset_index()
+    )
+    counts["boiler_count"] = counts["boiler_count"].astype("Int64")
+    return counts
 
 
 def load_generator_dates(path_prefix: str, year: int) -> pd.DataFrame:

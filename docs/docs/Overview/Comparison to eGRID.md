@@ -218,7 +218,6 @@ OGE's eGRID-format workbook keeps eGRID's GGL columns, but fills them so that eG
 eGRID publishes these data that OGE does not produce, so the matching fields of OGE's eGRID-format workbook (see [Using the Data](Using%20the%20Data.md#files)) are blank:
 
 - **Mercury rates and regional mercury (39 fields, including the nonbaseload Hg rates):** these are also blank in eGRID2023. The plant sheet includes each plant's annual mercury, but only where the plant's mercury data is complete for the whole year, which no plant met in 2024 (see [Hg Emissions](../Methodology/Emissions%20Calculations/Hg%20Emissions.md)).
-- **A few generator attributes (2 fields):** each generator's number of boilers and data source.
 - **Demographics (DEMO, 65 fields):** EJScreen demographic indicators within 3 miles of each plant. The workbook doesn't include this sheet, which eGRID2025 also dropped.
 
 eGRID also publishes supporting resources that OGE doesn't: summary tables, a PDF technical guide, the eGRID Explorer, and GIS files for subregions.
