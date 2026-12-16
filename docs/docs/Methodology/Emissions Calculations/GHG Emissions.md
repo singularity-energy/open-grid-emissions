@@ -29,5 +29,12 @@ In addition, the IPCC publishes GWPs on both a 20-year time horizon and a 100-ye
 
 Finally, in AR5, the IPCC published GWPs that both included and excluded the impact of what they called the "climate-carbon feedback." As a default, all CO2e values published as part of the OGE that use AR5 values use the GWPs with climate-carbon feedback. Starting with AR6, GWPs by default include climate carbon feedback.
 
+### Methane GWPs in AR6
+AR6 publishes two GWPs for CH4, depending on the source of the methane. Over a 100-year time horizon, these are 27.0 for "non-fossil" methane and 29.8 for "fossil" methane. The fossil value is higher because it also counts the warming from the CO2 that methane turns into as it breaks down in the atmosphere.
+
+OGE uses the non-fossil value (27.0 over 100 years, 79.7 over 20 years) for all CH4 emissions, including those from fossil fuels. Despite the name, this is the value that both the [IPCC](https://www.ipcc.ch/report/ar6/wg3/downloads/report/IPCC_AR6_WGIII_Annex-II.pdf) (section A.II.9.2) and the [GHG Protocol](https://ghgprotocol.org/sites/default/files/2024-08/Global-Warming-Potential-Values%20%28August%202024%29.pdf) specify for methane from fuel combustion, which is the only source of CH4 in OGE. CO2 emission factors for combustion generally assume that all of the carbon in the fuel becomes CO2, including the carbon that is actually emitted as CH4, so using the fossil value would count that CO2 twice. The fossil value is meant for fugitive and process emissions, such as leaks from natural gas systems and coal mines, which are not included in OGE.
+
+In October 2025, the IPCC published [errata](https://www.ipcc.ch/report/ar6/wg1/downloads/report/IPCC_AR6_WGI_Errata.pdf) that correct a calculation error in the AR6 GWPs. The errata lower the 100-year GWP of non-fossil CH4 from 27.0 to 25.3, and of N2O from 273 to 267. OGE does not use the corrected values yet because, as of December 2026, the GHG Protocol and other reporting frameworks have not formally adopted them. Using them would lower total U.S. CO2e emissions by about 0.02%.
+
 ## Future Work, Known Issues, and Open Questions
 - Consider using fuel-weighted emissions factors for filling missing emissions data ([details](https://github.com/singularity-energy/open-grid-emissions/issues/163))
