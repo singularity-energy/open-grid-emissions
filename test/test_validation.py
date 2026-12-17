@@ -1,7 +1,9 @@
+import numpy as np
 import pandas as pd
 
 from oge.validation import (
     check_for_capacity_factors_above_one,
+    check_for_cems_units_with_generation_but_no_fuel,
     hourly_profile_source_metric,
 )
 
@@ -99,3 +101,44 @@ def test_check_for_capacity_factors_above_one(caplog):
     assert above_one["plant_id_eia"].tolist() == [1]
     assert "1 plants with a capacity factor greater than 1" in caplog.text
     assert "Testing Solar" in caplog.text
+
+
+def test_check_for_cems_units_with_generation_but_no_fuel():
+    """Unit-months with gross generation but zero or blank fuel in every hour should be
+    flagged, since their fuel and emissions are missing from CEMS.
+
+    Units like Healy 2 and Sunnyside 1 leave heat input blank in every operating hour.
+    The test sets up one unit per case, over two hours of January:
+    - unit 1: generation, blank fuel in every hour (flagged).
+    - unit 2: generation, zero fuel in every hour (flagged).
+    - unit 3: generation, but zero fuel in only one hour, as during a start-up (not
+      flagged).
+    - unit 4: no generation and no fuel, so it may not have operated (not flagged).
+    - unit 5: generation and fuel (not flagged).
+    """
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "emissions_unit_id_epa": ["1", "1", "2", "2", "3", "3", "4", "4", "5", "5"],
+            "report_date": pd.Timestamp("2025-01-01"),
+            "gross_generation_mwh": [10, 20, 10, 20, 10, 20, 0, np.nan, 10, 20],
+            "fuel_consumed_mmbtu": [
+                np.nan,
+                np.nan,
+                0,
+                0,
+                0,
+                200,
+                0,
+                np.nan,
+                100,
+                200,
+            ],
+        }
+    )
+
+    flagged = check_for_cems_units_with_generation_but_no_fuel(cems)
+
+    assert flagged["emissions_unit_id_epa"].tolist() == ["1", "2"]
+    # the monthly gross generation of each flagged unit is reported
+    assert flagged["gross_generation_mwh"].tolist() == [30, 30]

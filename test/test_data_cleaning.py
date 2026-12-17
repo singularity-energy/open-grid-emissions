@@ -6,6 +6,7 @@ import pytest
 
 import oge.data_cleaning as data_cleaning
 import oge.helpers as helpers
+import oge.impute_hourly_profiles as impute_hourly_profiles
 
 
 @pytest.fixture
@@ -375,6 +376,139 @@ def test_identify_partial_cems_plants_keeps_battery_storage_as_eia():
         "GT2": "partial_cems_plant",
         "BAT": "eia",
     }
+
+
+def test_identify_partial_cems_subplants_uses_eia_for_generation_only_units():
+    """Subplant-months with a unit that reports generation but no fuel to CEMS should
+    use EIA-923 data (shaped with CEMS).
+
+    Units like Healy 2 and Sunnyside 1 leave heat input and emissions blank in every
+    operating hour. Before this fix, their subplant-months were labelled "cems", so
+    their EIA-923 fuel and emissions were dropped and the subplants showed zero CO2.
+
+    Each subplant has a single unit unless noted:
+    - subplant 1: generation but blank fuel in CEMS, fuel in EIA-923 (Healy 2).
+    - subplant 2: generation but zero fuel in CEMS, and no fuel in EIA-923 either. It
+      still uses EIA-923 data, which keeps its fuel at zero.
+    - subplant 3: two units, one idle (no generation or fuel) and one that reports
+      less fuel than EIA-923. An idle unit is not missing data, so this stays "cems".
+    - subplant 4: two units, one generation-only and one with fuel (a partial-year or
+      one-unit version of subplant 1).
+    - subplant 5: a normal unit with fuel in CEMS.
+    """
+    jan = pd.Timestamp("2025-01-01")
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 1, 2, 3, 3, 4, 4, 5],
+            "emissions_unit_id_epa": ["1", "1", "2", "3A", "3B", "4A", "4B", "5"],
+            "report_date": jan,
+            "gross_generation_mwh": [100, 50, 100, np.nan, 100, 100, 100, 100],
+            "fuel_consumed_mmbtu": [np.nan, np.nan, 0, np.nan, 500, np.nan, 1000, 1000],
+        }
+    )
+    eia923_allocated = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 2, 3, 4, 5],
+            "report_date": jan,
+            "fuel_consumed_mmbtu": [1500, 0, 1000, 2000, 1000],
+        }
+    )
+    units_in_subplant = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 2, 3, 4, 5],
+            "units_in_subplant": [1, 1, 2, 2, 1],
+        }
+    )
+
+    with patch.object(
+        data_cleaning,
+        "count_total_units_in_subplant",
+        return_value=units_in_subplant,
+    ):
+        result = data_cleaning.identify_partial_cems_subplants(
+            2025, cems, eia923_allocated
+        )
+
+    assert result.set_index("subplant_id")["hourly_data_source"].to_dict() == {
+        1: "partial_cems_subplant",
+        2: "partial_cems_subplant",
+        3: "cems",
+        4: "partial_cems_subplant",
+        5: "cems",
+    }
+
+
+def test_generation_only_units_use_eia_fuel_shaped_with_cems_generation():
+    """The EIA-923 fuel of a subplant with a generation-only unit should be added to
+    the plant, following the unit's CEMS gross generation profile.
+
+    This runs source identification and shaping together, as in the pipeline. The
+    plant has two single-unit subplants: subplant 1 only reports generation to CEMS
+    (Healy 2), and subplant 2 reports fuel normally. Since subplant 1 has no CEMS fuel
+    profile, its EIA-923 fuel has to be shaped with its CEMS gross generation.
+    """
+    hours = pd.date_range("2025-01-01", periods=2, freq="h", tz="UTC")
+    jan = pd.Timestamp("2025-01-01")
+    # one unit per subplant, so the unit data is also the subplant data
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 1, 2, 2],
+            "emissions_unit_id_epa": ["1", "1", "2", "2"],
+            "report_date": jan,
+            "datetime_utc": list(hours) * 2,
+            "gross_generation_mwh": [100.0, 300.0, 200.0, 200.0],
+            "fuel_consumed_mmbtu": [np.nan, np.nan, 1e6, 1e6],
+            "hg_mass_lb": np.nan,
+        }
+    )
+    eia923_allocated = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 2],
+            "generator_id": ["1", "2"],
+            "report_date": jan,
+            "plant_primary_fuel": "SUB",
+            "subplant_primary_fuel": "SUB",
+            "net_generation_mwh": [360.0, 360.0],
+            "fuel_consumed_mmbtu": [2e6, 2e6],
+            "fuel_consumed_for_electricity_mmbtu": [2e6, 2e6],
+            "co2_mass_lb": [4e8, 4e8],
+        }
+    )
+    for column in impute_hourly_profiles.DATA_COLUMNS:
+        if column not in eia923_allocated.columns:
+            eia923_allocated[column] = 0.0
+    units_in_subplant = pd.DataFrame(
+        {"plant_id_eia": 1, "subplant_id": [1, 2], "units_in_subplant": 1}
+    )
+
+    with patch.object(
+        data_cleaning,
+        "count_total_units_in_subplant",
+        return_value=units_in_subplant,
+    ):
+        eia923_allocated = data_cleaning.identify_hourly_data_source(
+            eia923_allocated, cems, 2025
+        )
+    remaining_cems, shaped = impute_hourly_profiles.shape_partial_cems_subplants(
+        cems.drop(columns="emissions_unit_id_epa"), eia923_allocated, 2025
+    )
+
+    sources = eia923_allocated.set_index("subplant_id")["hourly_data_source"].to_dict()
+    assert sources == {1: "partial_cems_subplant", 2: "cems"}
+    plant_fuel = pd.concat([remaining_cems, shaped])["fuel_consumed_mmbtu"].sum(
+        min_count=1
+    )
+    # subplant 1's EIA fuel is added to subplant 2's CEMS fuel
+    assert plant_fuel == pytest.approx(4e6)
+    # subplant 1's EIA fuel follows its CEMS generation profile (25%, 75%)
+    np.testing.assert_allclose(shaped["fuel_consumed_mmbtu"], [5e5, 1.5e6])
+    # subplant 1's EIA net generation also follows its CEMS generation profile
+    np.testing.assert_allclose(shaped["net_generation_mwh"], [90, 270])
 
 
 def test_calculate_subplant_efs_biomass_co2_fraction():
