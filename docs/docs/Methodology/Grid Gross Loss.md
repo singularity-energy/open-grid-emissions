@@ -150,7 +150,7 @@ The year-to-year changes mostly reflect changes in reported losses, which are no
 
 OGE calculates GGL for each interconnection, with the same formula and the same data as the national value. Each record in the source data (a utility's sales and losses, a plant's net generation and direct use, a state's estimates) is assigned to an interconnection, and the losses, sales, and energy entering the grid are summed for each interconnection. The national values are the sum of the interconnections' values, so the two are always consistent: the flows between interconnections are within the U.S., so they are left out of the national sum, and the national ratios are calculated from the national sums rather than averaged from the interconnections' ratios.
 
-The regions are the three interconnections of the contiguous U.S. (Eastern, Western, and ERCOT), the Railbelt, Southeast Alaska and Juneau grids in Alaska, and the grids of Hawaii's four main islands (Oahu, Maui, Hawaii Island, and Kauai). Plants are assigned to the interconnection in OGE's plant attributes table (see [Assigning Plants to Interconnections](../Methodology/Data%20Aggregation/Assigning%20Plants%20to%20Interconnections.md)), with two changes, so that each plant's generation is in the same region as the sales and losses of the utility that serves it:
+The regions are the three interconnections of the contiguous U.S. (Eastern, Western, and ERCOT), the Alaska Railbelt, Southeast Alaska Power Agency and Alaska Juneau grids, and the grids of Hawaii's four main islands (Oahu, Maui, Hawaii Island, and Kauai). Plants are assigned to the interconnection in OGE's plant attributes table (see [Assigning Plants to Interconnections](../Methodology/Data%20Aggregation/Assigning%20Plants%20to%20Interconnections.md)), with two changes, so that each plant's generation is in the same region as the sales and losses of the utility that serves it:
 - Alaska's small isolated grids, which aren't in an interconnection, are grouped together as one region, like eGRID's AKMS subregion. Each is a separate system, but EIA-861 can't separate their utilities' sales and losses by grid.
 - Plants on Molokai and Lanai, which aren't in an interconnection, are in Maui's region, since Maui Electric serves both islands and reports their sales and losses together with Maui's.
 
@@ -174,9 +174,9 @@ EIA-861 reports each utility's sales by state and balancing authority (BA), but 
 | Eastern | 4.56% | 4.74% | 4.60% | 4.48% | 4.31% | 4.49% | 4.62% | 4.20% | 4.37% | 4.36% |
 | Western | 6.99% | 7.38% | 6.77% | 8.44% | 10.69% | 5.59% | 8.71% | 5.42% | 5.96% | 5.77% |
 | ERCOT | 3.99% | 3.98% | 3.72% | 3.60% | 3.47% | 3.40% | 3.61% | 3.39% | 3.24% | 3.81% |
-| Railbelt | 6.20% | 6.18% | 6.23% | 6.21% | 4.91% | 5.40% | 5.51% | 3.83% | 4.17% | 5.04% |
-| Southeast Alaska | 5.43% | 4.09% | 3.90% | 4.27% | 4.59% | 5.84% | 5.18% | 4.45% | 4.54% | 5.70% |
-| Juneau | 4.33% | 3.50% | 4.46% | 4.58% | 3.59% | 5.35% | 4.52% | 4.03% | 5.19% | 7.18% |
+| Alaska Railbelt | 6.20% | 6.18% | 6.23% | 6.21% | 4.91% | 5.40% | 5.51% | 3.83% | 4.17% | 5.04% |
+| Southeast Alaska Power Agency | 5.43% | 4.09% | 3.90% | 4.27% | 4.59% | 5.84% | 5.18% | 4.45% | 4.54% | 5.70% |
+| Alaska Juneau | 4.33% | 3.50% | 4.46% | 4.58% | 3.59% | 5.35% | 4.52% | 4.03% | 5.19% | 7.18% |
 | Alaska isolated grids | 6.22% | 6.74% | 6.88% | 5.85% | 7.00% | 6.58% | 6.32% | 6.64% | 6.58% | 6.41% |
 | Oahu | 4.39% | 4.53% | 4.03% | 3.91% | 4.44% | 4.02% | 4.27% | 4.03% | 7.25% | 4.15% |
 | Maui | 5.25% | 5.30% | 5.15% | 4.83% | 4.93% | 5.26% | 4.75% | 4.48% | 4.21% | 3.77% |

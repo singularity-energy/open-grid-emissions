@@ -1368,9 +1368,9 @@ def assign_interconnections(
 
     This is the coordinating function for assigning each value in the national
     calculation to an interconnection (the Eastern, Western and ERCOT
-    interconnections, the Railbelt, Southeast Alaska and Juneau grids in Alaska, and
-    the grids of Hawaii's four main islands), so that the regions add up to the
-    national values. Alaska's small isolated grids are grouped together.
+    interconnections, the Alaska Railbelt, Southeast Alaska Power Agency and Alaska
+    Juneau grids, and the grids of Hawaii's four main islands), so that the regions
+    add up to the national values. Alaska's small isolated grids are grouped together.
     - Each utility's sales, losses and other operational data are split in proportion
       to its sales in each interconnection (see
       `allocate_utility_losses_to_interconnections`).
