@@ -193,9 +193,9 @@ INTERCONNECTIONS = {
     "western",
     "ercot",
     "quebec",
-    "railbelt",
-    "southeast_alaska",
-    "juneau",
+    "alaska_railbelt",
+    "southeast_alaska_power_agency",
+    "alaska_juneau",
     "puerto_rico",
     "oahu",
     "maui",
@@ -370,13 +370,13 @@ def test_add_plant_interconnection_alaska(plants_ba_nerc):
     result = helpers.add_plant_interconnection(plants_ba_nerc, 2024).set_index(
         "plant_id_eia"
     )
-    assert result.loc[5, "interconnection"] == "juneau"
-    assert result.loc[8, "interconnection"] == "railbelt"
-    assert result.loc[9, "interconnection"] == "juneau"
+    assert result.loc[5, "interconnection"] == "alaska_juneau"
+    assert result.loc[8, "interconnection"] == "alaska_railbelt"
+    assert result.loc[9, "interconnection"] == "alaska_juneau"
     assert pd.isna(result.loc[10, "interconnection"])
     assert pd.isna(result.loc[11, "interconnection"])
-    assert result.loc[12, "interconnection"] == "railbelt"
-    assert result.loc[13, "interconnection"] == "railbelt"
+    assert result.loc[12, "interconnection"] == "alaska_railbelt"
+    assert result.loc[13, "interconnection"] == "alaska_railbelt"
 
 
 def test_add_plant_interconnection_logs_missing_outside_alaska_and_hawaii(

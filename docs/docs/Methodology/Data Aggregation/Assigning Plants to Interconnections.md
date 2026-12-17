@@ -32,9 +32,9 @@ The Hawaiian islands' grids are not connected to each other, so the grid of each
 
 Alaska has two regional grids, plus many small grids that serve a single community or a few nearby ones:
 
-- **The Railbelt** (`railbelt`), which runs from the Kenai Peninsula through Anchorage and the Matanuska-Susitna valley to Fairbanks, and serves about three-quarters of Alaskans.
-- **The Southeast Alaska Power Agency's grid** (`southeast_alaska`), which connects Ketchikan, Wrangell, and Petersburg.
-- **Juneau's grid** (`juneau`), which is isolated, but serves more people than the Southeast Alaska Power Agency's grid and is assigned its own interconnection.
+- **Alaska Railbelt** (`alaska_railbelt`), which runs from the Kenai Peninsula through Anchorage and the Matanuska-Susitna valley to Fairbanks, and serves about three-quarters of Alaskans.
+- **Southeast Alaska Power Agency** (`southeast_alaska_power_agency`), the agency's grid, which connects Ketchikan, Wrangell, and Petersburg.
+- **Alaska Juneau** (`alaska_juneau`), Juneau's grid, which is isolated, but serves more people than the Southeast Alaska Power Agency's grid and is assigned its own interconnection.
 
 Plants on Alaska's other isolated grids, such as those of Kodiak, Sitka, Bethel, Nome, and dozens of villages, are not assigned an interconnection. Each of these grids is a separate system, so grouping them into a single interconnection wouldn't describe any real grid, while giving each its own interconnection would create many interconnections with only a few small plants. In 2024, 98 plants (542 MW) are on these grids, compared with 29 plants (2,144 MW) on the Railbelt, 8 (254 MW) in Juneau, and 9 (114 MW) on the Southeast Alaska Power Agency's grid.
 
