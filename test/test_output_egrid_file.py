@@ -8,6 +8,7 @@ import pytest
 
 import oge.egrid_schema as egrid_schema
 import oge.egrid_workbook as egrid_workbook
+import oge.load_data as load_data
 import oge.output_egrid_file as output_egrid_file
 from oge.column_checks import DATA_COLUMNS, HG_DATA_COLUMNS
 from oge.egrid_schema import (
@@ -1489,3 +1490,19 @@ def test_regional_nonbaseload_values(nonbaseload_tables):
     assert us["USNGENNB"] == 610.0
     assert us["USNBCO2"] == pytest.approx((0.5 * 1000 + 60 + 6) * 2000 / 610)
     assert us["USNBGNGS"] == 110.0
+
+
+def test_grid_gross_loss_region_names_cover_interconnections():
+    """Every interconnection that grid gross loss is calculated for should have a name
+    on the eGRID workbook's grid gross loss sheet.
+
+    Building the sheet stops at any region without a name, so a renamed or new
+    interconnection in the reference tables must be added to
+    `GRID_GROSS_LOSS_REGION_NAMES` too. The Alaska and Hawaii grids come from the
+    utility table, and the lower 48 interconnections from the BA reference table.
+    """
+    utility_interconnections = set(
+        load_data.load_utility_interconnection()["interconnection"].dropna()
+    )
+    names = output_egrid_file.GRID_GROSS_LOSS_REGION_NAMES
+    assert utility_interconnections | {"eastern", "western", "ercot"} <= set(names)
