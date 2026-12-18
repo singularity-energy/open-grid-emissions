@@ -2165,6 +2165,44 @@ def load_ba_reference() -> pd.DataFrame:
     )
 
 
+def load_nerc_region_interconnection() -> pd.DataFrame:
+    """Loads the interconnection of each NERC region.
+
+    Returns:
+        pd.DataFrame: table with 'nerc_region', 'nerc_region_name' and
+            'interconnection' columns.
+    """
+    return pd.read_csv(
+        reference_table_folder("nerc_region_interconnection.csv"),
+        dtype=get_dtypes(),
+    )
+
+
+def load_alaska_utility_interconnection() -> pd.DataFrame:
+    """Loads the interconnection of each Alaska utility's grid.
+
+    Returns:
+        pd.DataFrame: table with 'utility_name_eia' and 'interconnection' columns.
+    """
+    return pd.read_csv(
+        reference_table_folder("alaska_utility_interconnection.csv"),
+        dtype=get_dtypes(),
+    )
+
+
+def load_hawaii_island_ba() -> pd.DataFrame:
+    """Loads the BA of each Hawaiian island's grid, and the island's bounding box.
+
+    Returns:
+        pd.DataFrame: table with 'island', 'county', 'ba_code', 'latitude_min',
+            'latitude_max', 'longitude_min' and 'longitude_max' columns.
+    """
+    return pd.read_csv(
+        reference_table_folder("hawaii_island_ba.csv"),
+        dtype=get_dtypes(),
+    )
+
+
 def load_diba_data(year: int) -> pd.DataFrame:
     """Loads information on the directly interconnected balancing authorities (DIBAs).
 
