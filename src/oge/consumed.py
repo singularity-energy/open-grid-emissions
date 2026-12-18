@@ -153,6 +153,21 @@ def get_average_emission_factors(prefix: str) -> dict[str, dict[str, dict[str, f
                     efs[pol][adjustment][fuel] = genavg.loc["total", column]
                 else:
                     efs[pol][adjustment][fuel] = genavg.loc[FUEL_TYPE_MAP[fuel], column]
+                # the generated rate is blank for a fuel category that had emissions
+                # but zero or negative net generation (e.g. storage). A blank factor
+                # would make the import-only region's emissions blank, which
+                # `build_matrices` treats as zero, so use zero for storage, which has
+                # no direct emissions of its own, and the total average otherwise
+                if pd.isna(efs[pol][adjustment][fuel]):
+                    if FUEL_TYPE_MAP[fuel] == "storage":
+                        fallback = 0.0
+                    else:
+                        fallback = genavg.loc["total", column]
+                    logger.warning(
+                        f"{column} is blank for fuel {FUEL_TYPE_MAP[fuel]} in US fleet "
+                        f"average data, using {fallback}"
+                    )
+                    efs[pol][adjustment][fuel] = fallback
     return efs
 
 

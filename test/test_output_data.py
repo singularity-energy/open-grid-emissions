@@ -769,3 +769,102 @@ def test_plant_factors_leave_out_storage():
     # plants with only storage have no capacity factor or nonbaseload factor
     assert pd.isna(factors.loc[2, "capacity_factor"])
     assert pd.isna(factors.loc[2, "nonbaseload_factor"])
+
+
+def test_generated_emission_rates_follow_egrid():
+    """Generated emission rates should only be zero for resources without emissions,
+    and blank where there are emissions but net generation is zero or negative.
+
+    A rate of zero means a carbon-free resource, so a resource that emitted but had
+    no positive net generation (e.g. Lemon Creek (64) in 2024, with -583 MWh and 592
+    tons of CO2) should have a blank rate rather than zero, as in eGRID. The rows are:
+
+    - positive generation and emissions: mass / net generation
+    - positive generation and no emissions: zero
+    - zero generation and no emissions: zero
+    - negative generation and no emissions: zero
+    - zero generation and emissions: blank
+    - negative generation and emissions: blank
+    - positive generation and missing emissions: blank, flagged by the mass column
+    """
+    mass_columns = [
+        f"{emission}_mass_lb{emission_type}"
+        for emission_type in ["_for_electricity", "_for_electricity_adjusted"]
+        for emission in ["co2", "ch4", "n2o", "co2e", "nox", "so2"]
+    ]
+    net_generation = [10.0, 10.0, 0.0, -5.0, 0.0, -5.0, 10.0]
+    mass = [20.0, 0.0, 0.0, 0.0, 20.0, 20.0, np.nan]
+    df = pd.DataFrame({"net_generation_mwh": net_generation})
+    for column in mass_columns:
+        df[column] = mass
+
+    result = output_data.add_generated_emission_rate_columns(df)
+
+    expected = pd.Series([2.0, 0.0, 0.0, 0.0, np.nan, np.nan, np.nan])
+    for column in output_data.GENERATED_EMISSION_RATE_COLS:
+        pd.testing.assert_series_equal(
+            result[column], expected, check_names=False, check_exact=True
+        )
+        # rates are never negative, including -0.0 from 0 / negative generation
+        assert not np.signbit(result[column].dropna()).any()
+
+
+def test_hourly_ba_rates_blank_without_positive_generation():
+    """Hourly BA rates should be blank in hours with emissions but no positive net
+    generation.
+
+    The same function calculates the hourly power sector rates, so BA-hours where a
+    fuel category emitted but had zero or negative net generation should be blank,
+    while the other hours keep their rate.
+    """
+    hours = pd.date_range("2023-01-01 05:00", periods=2, freq="h", tz="UTC")
+    records = pd.DataFrame(
+        {
+            "ba_code": "BA1",
+            "fuel_category": "natural_gas",
+            "datetime_utc": hours,
+            "report_date": pd.Timestamp("2023-01-01"),
+        }
+    )
+    for column in DATA_COLUMNS:
+        records[column] = 1.0
+    # the first hour has emissions but negative net generation
+    records.loc[0, "net_generation_mwh"] = -1.0
+
+    outputs = capture_outputs(
+        records,
+        skip_outputs=False,
+        include_hourly=True,
+        include_monthly=False,
+        include_annual=False,
+    )
+
+    hourly = outputs[("power_sector_data/hourly/", "BA1")][0]
+    gas = hourly[hourly["fuel_category"] == "natural_gas"].set_index("datetime_utc")
+    rate = "generated_co2_rate_lb_per_mwh_for_electricity"
+    # blank where there are emissions but negative net generation
+    assert np.isnan(gas.loc[hours[0], rate])
+    # mass / net generation otherwise
+    assert gas.loc[hours[1], rate] == 1.0
+
+
+def test_output_to_results_skips_generated_rates_in_missing_values_check():
+    """The missing-values check should skip the generated emission rate columns.
+
+    These rates are blank where there are emissions but net generation is zero or
+    negative, which is expected. They are otherwise only blank where the mass or net
+    generation is blank, which the check already flags for those columns.
+    """
+    df = pd.DataFrame({"net_generation_mwh": [1.0]})
+
+    with (
+        patch.object(output_data, "round_table", side_effect=lambda df: df),
+        patch.object(output_data.validation, "test_for_negative_values"),
+        patch.object(output_data.validation, "test_for_missing_values") as check,
+    ):
+        output_data.output_to_results(
+            df, 2023, "BA1", "power_sector_data/annual/", "2023/", True, False
+        )
+
+    skip_cols = check.call_args.kwargs["skip_cols"]
+    assert set(output_data.GENERATED_EMISSION_RATE_COLS) <= set(skip_cols)

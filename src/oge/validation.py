@@ -317,6 +317,45 @@ def test_for_missing_values(df, skip_cols: list = []):
     return missing_test
 
 
+def test_for_missing_rates_with_positive_generation(
+    df: pd.DataFrame, rate_cols: list[str]
+) -> pd.DataFrame:
+    """Checks that emission rates are not missing where net generation is positive.
+
+    Generated emission rates are expected to be blank where there are emissions but
+    net generation is zero or negative, so `test_for_missing_values` skips them. A
+    blank rate where net generation is positive is still unexpected, e.g. if a mass
+    was dropped when aggregating generators or plants into a region or fleet.
+
+    Args:
+        df (pd.DataFrame): data frame with a `net_generation_mwh` column and the rate
+            columns.
+        rate_cols (list[str]): rate columns to check. Columns not in `df` are skipped.
+
+    Returns:
+        pd.DataFrame: the records with positive net generation and a missing rate.
+    """
+    logger.info(
+        "Checking that no rates are missing where net generation is positive..."
+    )
+    rate_cols = [column for column in rate_cols if column in df.columns]
+    positive_generation = df["net_generation_mwh"] > 0
+    missing_rate = df[rate_cols].isna().any(axis=1)
+    missing_test = df[positive_generation & missing_rate]
+    for column in rate_cols:
+        missing_count = (positive_generation & df[column].isna()).sum()
+        if missing_count > 0:
+            logger.warning(
+                f"There are {missing_count} records with positive net generation "
+                f"where {column} is missing."
+            )
+    if not missing_test.empty:
+        logger.error("The above missing rates are errors and must be fixed")
+    else:
+        logger.info("OK")
+    return missing_test
+
+
 def check_for_capacity_factors_above_one(df: pd.DataFrame) -> pd.DataFrame:
     """Warns about plants whose annual capacity factor is greater than 1, i.e. that
     generated more than their nameplate capacity could in every hour of the year.
