@@ -366,7 +366,7 @@ def calculate_electric_allocation_factor(df: pd.DataFrame) -> pd.DataFrame:
     """Calculates an electric allocation factor for each subplant-month and energy
     source in EIA-923 data.
 
-    The methodology is based on the formula in the eGRID2020 technical guide.
+    The methodology is based on the formula in the eGRID2023 Technical Guide.
 
     We calculate the electric allocation factor for each subplant, rather than for each
     generator_id or emissions_unit_id_epa since fuel consumption and generation data are

@@ -5,7 +5,7 @@ stoplight-id: chp_adjustments
 ## Background on Combined Heat and Power generation
 Combined Heat and Power (CHP) plants produce both electricity and useful thermal energy in the form of heat or steam that may be used for industrial, commercial, or space conditioning purposes. Thus, when considering the emission intensity of generated electricity, the portion of the fuel that was consumed to produce useful thermal output should be excluded from this calculation. At its most basic, this adjustment involves calculating an electric allocation factor (which represents the percentage of fuel consumption was used to generate electricity) and then multiplying it by fuel and emissions totals for each plant. All totals that have been adjusted in this way use the `_for_electricity` string in the column name.
 
-The formula and assumptions used for calculating the electric allocation factor are copied directly from the [eGRID2020 methodology](https://www.epa.gov/system/files/documents/2022-01/egrid2020_technical_guide.pdf) and is summarized below (track progress on updates to this methodology [here](https://github.com/singularity-energy/open-grid-emissions/issues/23)).
+The formula and assumptions used for calculating the electric allocation factor are copied directly from the [eGRID2023 Technical Guide](https://www.epa.gov/egrid) and is summarized below (track progress on updates to this methodology [here](https://github.com/singularity-energy/open-grid-emissions/issues/23)).
 
 Although both total `fuel_consumed_mmbtu` and `fuel_consumed_mmbtu_for_electricity` are reported in EIA-923, the eGRID methodology does not directly use these values to calculate an electric allocation factor. Although this is not explicitly explained in the eGRID methodology, this is ostensibly because they are trying to allocate fuel based on the proportion of energy outputs, not energy inputs. This means that the `fuel_consumed_mmbtu_for_electricity` values calculated using this method will not match the reported `fuel_consumed_mmbtu_for_electricity` values from EIA-923.
 
@@ -50,6 +50,16 @@ For each subplant-month, we average the EIA-923 electric allocation factors of e
 For each CEMS subplant, a unique electric allocation factor is used for each month.
 
 Once the electric allocation factor is available, a new value for `fuel_consumed_for_electricity_mmbtu` is calculated by multiplying the factor by the original `fuel_consumed_mmbtu` value.
+
+## Electric allocation factors file
+The pipeline writes the electric allocation factors of CHP plants to the intermediate output `outputs/{year}/electric_allocation_factors_{year}.csv.zip`, after cleaning the EIA-923 data. A plant is included if any of its factors is less than 100%. Every subplant at those plants is included, even subplants that are not CHP, because plant totals such as eGRID's useful thermal output include them. **Plants that are not in the file have an electric allocation factor of 100% for all of their data.**
+
+Each row is a subplant-month-energy source, the level at which the factor is calculated. The columns are:
+- `plant_id_eia`, `subplant_id`, `report_date`, and `energy_source_code`
+- `fuel_consumed_mmbtu`, `net_generation_mwh`, and `fuel_consumed_for_electricity_mmbtu`, as reported in EIA-923. `fuel_consumed_for_electricity_mmbtu` is the reported value, not the allocated value in OGE's results.
+- `gross_thermal_output_for_heating_mmbtu` and `useful_thermal_output_mmbtu`, calculated as described above. They are blank where either fuel value is missing.
+- `electric_allocation_factor`
+- `eaf_method`: the rule that set the factor, as described above
 
 ## Future Work, Known Issues, and Open Questions
 - At CHP subplants, months with very little generation but all fuel reported as fuel for electricity will still have an electric allocation factor of 100%. For example, the University of Washington Power Plant reported 2 MWh of generation and 30,768 MMBtu of fuel for electricity at one subplant in September 2023.
