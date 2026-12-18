@@ -10,7 +10,7 @@ As in EPA's process, plants that the tables do not cover are mapped by adding ro
 the tables by hand. `notebooks/manual_data/update_egrid_subregion_crosswalks.ipynb`
 lists these plants for a given year and drafts their rows. Each crosswalk has a
 `source` column that records where a row came from: `EPA` for rows from EPA's files,
-and `oge` for rows added by OGE.
+and `OGE` for rows added by OGE.
 `egrid_nerc_subregions.csv` lists the subregion names and has no `source` column.
 
 ## Changes from EPA's files
