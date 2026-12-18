@@ -1,0 +1,79 @@
+ba_code,ba_name,egrid_subregion,source
+AEC,PowerSouth Energy Cooperative,SRSO,EPA
+AECI,"Associated Electric Cooperative, Inc.",SRMW,EPA
+AVA,Avista Corporation,NWPP,EPA
+AZPS,Arizona Public Service Company,AZNM,EPA
+BANC,Balancing Authority of Northern California,CAMX,EPA
+BPAT,Bonneville Power Administration,NWPP,EPA
+CHPD,Public Utility District No. 1 of Chelan County,NWPP,EPA
+CISO,California Independent System Operator,CAMX,EPA
+CPLE,Progress Energy Carolinas - EAST,SRVC,EPA
+CPLW,Duke Energy Progress West,SRVC,EPA
+CSTO,"Constellation Energy Control and Dispatch, LLC",NWPP,EPA
+DEAA,"Arlington Valley, LLC - AVBA",AZNM,EPA
+DOPD,PUD No. 1 of Douglas County,NWPP,EPA
+DUK,Duke Energy Carolinas,SRVC,EPA
+EEI,"Electric Energy, Inc.",SRMW,EPA
+EPE,El Paso Electric Company,AZNM,EPA
+ERCO,"Electric Reliability Council of Texas, Inc.",ERCT,EPA
+FMPP,Florida Municipal Power Pool,FRCC,EPA
+FPC,Progress Energy Florida,FRCC,EPA
+FPL,Florida Power & Light Company,FRCC,EPA
+GCPD,"Public Utility District No. 2 of Grant County, Washington",NWPP,EPA
+GRIF,"Griffith Energy, LLC",AZNM,EPA
+GRMA,"Gila River Power, LLC",AZNM,EPA
+GVL,Gainesville Regional Utilities,FRCC,EPA
+GWA,"NaturEner Power Watch, LLC (GWA)",NWPP,EPA
+HGMA,"New Harquahala Generating Company, LLC - HGBA",AZNM,EPA
+HST,City of Homestead,FRCC,EPA
+IID,Imperial Irrigation District,AZNM,EPA
+IPCO,Idaho Power Company,NWPP,EPA
+ISNE,ISO New England Inc.,NEWE,EPA
+JEA,JEA,FRCC,EPA
+LDWP,Los Angeles Department of Water and Power,CAMX,EPA
+LGEE,LG&E and KU Services Company as agent for Louisville Gas and Electric Company and Kentucky Utilities,SRTV,EPA
+MISO,"Midcontinent Independent Transmission System Operator, Inc..",,EPA
+NEVP,Nevada Power Company,,EPA
+NSB,"New Smyrna Beach, Utilities Commission of",FRCC,EPA
+NWMT,NorthWestern Energy (NWMT),NWPP,EPA
+NYIS,New York Independent System Operator,,EPA
+OVEC,Ohio Valley Electric Corporation,RFCW,EPA
+PACE,PacifiCorp - East,NWPP,EPA
+PACW,PacifiCorp - West,NWPP,EPA
+PGE,Portland General Electric Company,NWPP,EPA
+PJM,"PJM Interconnection, LLC",,EPA
+PNM,Public Service Company of New Mexico,AZNM,EPA
+PSCO,Public Service Company of Colorado,RMPA,EPA
+PSEI,Puget Sound Energy,NWPP,EPA
+SC,South Carolina Public Service Authority,SRVC,EPA
+SCEG,South Carolina Electric & Gas Company,SRVC,EPA
+SCL,Seattle City Light,NWPP,EPA
+SEC,Seminole Electric Cooperative,FRCC,EPA
+SEPA,Southeastern Power Administration,SRVC,EPA
+SOCO,"Southern Company Services, Inc. - Trans",SRSO,EPA
+SPA,Southwestern Power Administration,,EPA
+SRP,Salt River Project,AZNM,EPA
+SWPP,Southwest Power Pool,,EPA
+TAL,City of Tallahassee,FRCC,EPA
+TEC,Tampa Electric Company,FRCC,EPA
+TEPC,Tucson Electric Power Company,AZNM,EPA
+TIDC,Turlock Irrigation District,CAMX,EPA
+TPWR,"City of Tacoma, Department of Public Utilities, Light Division",NWPP,EPA
+TVA,Tennessee Valley Authority,SRTV,EPA
+WACM,Western Area Power Administration - Rocky Mountain Region,,EPA
+WALC,Western Area Power Administration - Desert Southwest Region,,EPA
+WAUE,Western Area Power Administration - Upper Great Plains East,MROW,EPA
+WAUW,Western Area Power Administration UGP West,,EPA
+WWA,"NaturEner Wind Watch, LLC",NWPP,EPA
+YAD,"Alcoa Power Generating, Inc. - Yadkin Division",SRVC,EPA
+NBSO,New Brunswick System Operator,NEWE,EPA
+CA,California Independent System Operator,CAMX,EPA
+CEA,Chugach Electric Assn Inc,AKGD,EPA
+GRID,"Gridforce Energy Management, LLC",,EPA
+GRIS,Gridforce South,,EPA
+HECO,Hawaiian Electric Co Inc,HIOA,OGE
+HELC,Hawaii Electric Light Company,HIMS,OGE
+KIUC,Kauai Island Utility Cooperative,HIMS,OGE
+MECO,Maui Electric Company,HIMS,OGE
+AMPL,Anchorage Municipal Light & Power,AKGD,EPA
+AVRN,Avangrid Renewables LLC,NWPP,EPA

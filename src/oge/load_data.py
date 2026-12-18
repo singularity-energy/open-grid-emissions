@@ -2225,6 +2225,21 @@ def load_hawaii_island_ba() -> pd.DataFrame:
     )
 
 
+def load_egrid_subregion_crosswalk(file_name: str) -> pd.DataFrame:
+    """Loads one of the crosswalks used to assign plants to eGRID subregions.
+
+    Args:
+        file_name (str): name of a file in reference_tables/egrid_subregions.
+
+    Returns:
+        pd.DataFrame: the crosswalk, with blank cells as missing values.
+    """
+    return pd.read_csv(
+        reference_table_folder(f"egrid_subregions/{file_name}"),
+        dtype=get_dtypes(),
+    )
+
+
 def load_diba_data(year: int) -> pd.DataFrame:
     """Loads information on the directly interconnected balancing authorities (DIBAs).
 
