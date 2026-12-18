@@ -74,3 +74,5 @@ The procedure described above works only for major, systematic issues. However, 
 
 To fix these issues, we use a physics-based reconciliation (in `oge.physics_reconciliation`) ported from the [gridemissions package](https://github.com/jdechalendar/gridemissions) developed by Jacques de Chalendar ([Chalendar and Benson, 2021](https://doi.org/10.1016/j.apenergy.2021.117761)). It drops data outside of reasonable bounds, drops anomalous values using a rolling window filter and fills gaps, and then finds the smallest set of adjustments to the data that make it physically consistent in each hour. See [Physics-based Reconciliation](Physics-based%20Reconciliation.md) for details.
 
+The reconciliation needs generation by energy source, so it can only be run from 2019. [Grid gross loss](../Grid%20Gross%20Loss.md) also uses EIA-930's interchange from 2016, so for 2016 to 2018 OGE only corrects the systematic issues described above, without reconciling the data.
+

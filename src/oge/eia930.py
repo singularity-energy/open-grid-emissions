@@ -3,6 +3,7 @@ from datetime import timedelta
 
 import oge.helpers as helpers
 import oge.load_data as load_data
+from oge.constants import earliest_hourly_data_year
 from oge.filepaths import (
     outputs_folder,
     reference_table_folder,
@@ -110,13 +111,18 @@ def clean_930(year: int, path_prefix: str = "") -> EIA930Tables:
     `physics_reconciliation.reconcile_eia930`. The raw data can be reconciled again
     without loading it from PUDL.
 
+    EIA-930 can only be reconciled from `earliest_hourly_data_year`, since it only
+    reports generation by energy source from July 2018, and the reconciliation also
+    uses the months before the year. For earlier years, only the raw data is written.
+
     Args:
         year (int): a four-digit year.
         path_prefix (str): path to folder enclosing the eia930 folder with files needed
             for the physics-based data cleaning
 
     Returns:
-        EIA930Tables: reconciled EIA-930 data.
+        EIA930Tables: reconciled EIA-930 data, or the raw data for years that can't be
+            reconciled.
     """
     data_folder = outputs_folder(f"{path_prefix}/eia930/")
 
@@ -125,6 +131,12 @@ def clean_930(year: int, path_prefix: str = "") -> EIA930Tables:
     logger.info("Adjusting EIA-930 time stamps")
     tables = manual_930_adjust(tables)
     write_eia930_tables(tables, data_folder, "raw")
+    if year < earliest_hourly_data_year:
+        logger.info(
+            f"Not reconciling EIA-930 data for {year}, since it can only be reconciled "
+            f"from {earliest_hourly_data_year}"
+        )
+        return tables
 
     logger.info("Running physics-based data cleaning")
     # local timezone of each BA, so that the months in which generation by energy
