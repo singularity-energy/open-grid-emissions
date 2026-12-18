@@ -539,9 +539,10 @@ def test_load_raw_eia860_stack_heights_before_2013():
 
 
 def test_load_eia_international_trade(monkeypatch, tmp_path):
-    """The U.S. total imports and exports for the year should be read from the annual
-    totals of Electric Power Monthly Table 7.1, not from the monthly values below them,
-    and a year without an annual total should raise an error.
+    """The U.S. total imports and exports for the year (or each country's, with
+    `by_country`) should be read from the annual totals of Electric Power Monthly Table
+    7.1, not from the monthly values below them, and a year without an annual total
+    should raise an error.
 
     The table is laid out like EIA's: title rows, a row of group titles (Canada, Mexico,
     U.S. Total), a row of column names, the annual totals, and then monthly values below
@@ -585,6 +586,13 @@ def test_load_eia_international_trade(monkeypatch, tmp_path):
     assert trade["report_date"].iloc[0] == pd.Timestamp("2017-01-01")
     assert trade["international_imports_mwh"].iloc[0] == 66
     assert trade["international_exports_mwh"].iloc[0] == 9
+    # each country's imports and exports are under its group title
+    by_country = load_data.load_eia_international_trade(2017, by_country=True)
+    by_country = by_country.set_index("country")
+    assert by_country.loc["canada", "international_imports_mwh"] == 60
+    assert by_country.loc["canada", "international_exports_mwh"] == 3
+    assert by_country.loc["mexico", "international_imports_mwh"] == 6
+    assert by_country.loc["mexico", "international_exports_mwh"] == 6
     # the annual totals start in 2016, so earlier years aren't available
     with pytest.raises(ValueError):
         load_data.load_eia_international_trade(2015)

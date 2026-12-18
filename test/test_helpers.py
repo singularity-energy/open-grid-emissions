@@ -410,7 +410,7 @@ def test_add_plant_interconnection_puerto_rico(plants_ba_nerc):
     [
         "ba_reference.csv",
         "nerc_region_interconnection.csv",
-        "alaska_utility_interconnection.csv",
+        "utility_interconnection.csv",
     ],
 )
 def test_reference_table_interconnections(file_name):
@@ -420,6 +420,23 @@ def test_reference_table_interconnections(file_name):
         reference_table_folder(file_name), keep_default_na=False, na_values=[""]
     )
     assert set(table["interconnection"].dropna()) <= INTERCONNECTIONS
+
+
+def test_utility_interconnection_is_consistent():
+    """Each utility should be on a single grid, whether it's found by ID or by name.
+
+    Plants are matched to the table by utility name and EIA-861 sales by utility ID,
+    so a utility listed on two grids would put its plants and its sales in different
+    interconnections:
+    - each utility ID has one interconnection, across all its name spellings
+    - each Alaska utility name has one interconnection, across all its IDs
+    - every record has an ID, name and state
+    """
+    table = load_data.load_utility_interconnection()
+    assert table[["utility_id_eia", "utility_name_eia", "state"]].notna().all().all()
+    assert (table.groupby("utility_id_eia")["interconnection"].nunique() == 1).all()
+    alaska = table[table["state"] == "AK"]
+    assert (alaska.groupby("utility_name_eia")["interconnection"].nunique() == 1).all()
 
 
 @pytest.fixture
