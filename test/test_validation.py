@@ -1,9 +1,11 @@
+import numpy as np
 import pandas as pd
 
 from oge.validation import (
     check_for_capacity_factors_above_one,
     hourly_profile_source_metric,
 )
+import oge.validation as validation
 
 DATA_METRICS = [
     "net_generation_mwh",
@@ -99,3 +101,39 @@ def test_check_for_capacity_factors_above_one(caplog):
     assert above_one["plant_id_eia"].tolist() == [1]
     assert "1 plants with a capacity factor greater than 1" in caplog.text
     assert "Testing Solar" in caplog.text
+
+
+def test_missing_rates_with_positive_generation_are_flagged(caplog):
+    """A blank emission rate should be flagged where net generation is positive, but
+    not where net generation is zero or negative.
+
+    Generated rates are expected to be blank where there are emissions but no positive
+    net generation, so the missing-values check skips them. A blank rate with positive
+    net generation still points to a problem, e.g. a mass dropped when aggregating
+    plants into a region or fleet. The rows are:
+
+    - positive generation with a rate: not flagged
+    - positive generation with a blank rate: flagged
+    - negative generation with a blank rate: not flagged
+    - zero generation with a blank rate: not flagged
+    """
+    rate = "generated_co2_rate_lb_per_mwh_for_electricity"
+    df = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 2, 3, 4],
+            "net_generation_mwh": [10.0, 10.0, -5.0, 0.0],
+            rate: [2.0, np.nan, np.nan, np.nan],
+        }
+    )
+
+    with caplog.at_level("WARNING"):
+        # a rate column not in the data is skipped
+        missing = validation.test_for_missing_rates_with_positive_generation(
+            df, [rate, "generated_nox_rate_lb_per_mwh_for_electricity"]
+        )
+
+    # only the plant with positive generation and a blank rate is flagged
+    assert missing["plant_id_eia"].tolist() == [2]
+    assert f"1 records with positive net generation where {rate} is missing" in (
+        caplog.text
+    )

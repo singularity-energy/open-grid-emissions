@@ -268,9 +268,8 @@ def output_to_results(
     # Check that there are no missing values. Energy storage data is only reported for
     # energy storage resources, and Hg data is only reported for some subplants, so
     # they are expected to be missing for other resources. Generated emission rates
-    # are blank where there are emissions but net generation is zero or negative, and
-    # are otherwise only missing where the mass or net generation is missing, which is
-    # already flagged for those columns
+    # are blank where there are emissions but net generation is zero or negative, so
+    # they are only checked where net generation is positive
     validation.test_for_missing_values(
         df,
         skip_cols=STORAGE_DATA_COLUMNS
@@ -278,6 +277,10 @@ def output_to_results(
         + PLANT_FACTOR_COLUMNS
         + GENERATED_EMISSION_RATE_COLS,
     )
+    if "net_generation_mwh" in df.columns:
+        validation.test_for_missing_rates_with_positive_generation(
+            df, GENERATED_EMISSION_RATE_COLS
+        )
 
     if not skip_outputs:
         df.to_csv(
