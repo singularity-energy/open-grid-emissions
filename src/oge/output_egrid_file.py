@@ -42,7 +42,7 @@ from oge.egrid_schema import (
 from oge.egrid_workbook import write_egrid_workbook
 from oge.filepaths import outputs_folder, results_folder
 from oge.grid_gross_loss import EARLIEST_GRID_GROSS_LOSS_YEAR, NATIONAL_REGION
-from oge.helpers import assign_fuel_category_to_esc
+from oge.helpers import assign_fuel_category_to_esc, flag_missing_hg
 from oge.load_data import (
     load_ba_reference,
     load_campd_facility,
@@ -1609,8 +1609,10 @@ def sum_subplants_to_plants(subplants: pd.DataFrame) -> pd.DataFrame:
     flags.
 
     The summed columns are OGE's data columns, generation by fuel, combustion and ozone
-    season totals and thermal output. Hg is summed only where every subplant of the
-    plant has Hg, as in OGE's plant results, since a subplant's Hg is blank when it is
+    season totals and thermal output. Hg is summed only where it is complete, as in
+    OGE's plant results: a plant's Hg is blank if any of its subplants consumed fuel but
+    has blank Hg, since a subplant's Hg is blank when it is incomplete. Subplants that
+    consumed no fuel, such as solar, have blank Hg but don't make the plant's Hg
     incomplete. A plant is flagged for coal or pumped storage if any subplant is, and
     its data sources are all of its subplants' sources.
 
@@ -1643,10 +1645,15 @@ def sum_subplants_to_plants(subplants: pd.DataFrame) -> pd.DataFrame:
         .sum(min_count=1)
         .reset_index()
     )
-    # Hg is blank unless every subplant has Hg, so the sum covers the whole plant
-    hg = subplants.groupby("plant_id_eia", dropna=False)[HG_DATA_COLUMNS].agg(
-        lambda values: values.sum() if values.notna().all() else np.nan
+    # Hg is blank where any subplant that consumed fuel has blank Hg, using the same
+    # rule as OGE's plant results, so the sum covers all of the plant's fuel
+    hg = (
+        subplants.assign(missing_hg=flag_missing_hg(subplants))
+        .groupby("plant_id_eia", dropna=False)[HG_DATA_COLUMNS + ["missing_hg"]]
+        .sum(min_count=1)
     )
+    hg.loc[hg["missing_hg"] > 0, HG_DATA_COLUMNS] = np.nan
+    hg = hg.drop(columns="missing_hg")
     plants = plants.merge(hg.reset_index(), on="plant_id_eia", validate="1:1")
     flags = (
         subplants[["plant_id_eia", "coal_flag", "pumped_storage_flag"]]

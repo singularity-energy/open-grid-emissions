@@ -1358,6 +1358,41 @@ def test_plant_sheet_sums_subplant_sheet(results):
         ), plant_code
 
 
+def test_plant_hg_ignores_subplants_without_fuel():
+    """A plant's Hg should be blank only where a subplant that consumed fuel has blank
+    Hg, as in OGE's plant results, so that a solar subplant without Hg doesn't blank
+    the Hg of the plant's coal subplant.
+
+    Plant 1 has a coal subplant with Hg and a solar subplant without fuel or Hg.
+    Plant 2 has a coal subplant with Hg and a gas subplant that consumed fuel but has
+    no Hg. Plant 3 has only a solar subplant, with blank fuel and Hg.
+    """
+    subplants = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 2, 2, 3],
+            "subplant_id": [1, 2, 1, 2, 1],
+            "fuel_consumed_mmbtu": [1000.0, 0.0, 1000.0, 500.0, np.nan],
+            "hg_mass_lb": [2.0, np.nan, 2.0, np.nan, np.nan],
+            "hg_mass_lb_for_electricity": [1.5, np.nan, 1.5, np.nan, np.nan],
+            "coal_flag": ["Yes", None, "Yes", None, None],
+            "pumped_storage_flag": [None] * 5,
+            "nox_mass_lb_source": ["CEMS", "EIA", "CEMS", "EIA", "EIA"],
+        }
+    )
+    plants = output_egrid_file.sum_subplants_to_plants(subplants).set_index(
+        "plant_id_eia"
+    )
+    # the solar subplant consumed no fuel, so plant 1's Hg is its coal subplant's
+    assert plants.loc[1, ["hg_mass_lb", "hg_mass_lb_for_electricity"]].tolist() == [
+        2.0,
+        1.5,
+    ]
+    # the gas subplant consumed fuel without Hg, so plant 2's Hg is incomplete
+    assert plants.loc[2, ["hg_mass_lb", "hg_mass_lb_for_electricity"]].isna().all()
+    # a plant with no Hg anywhere stays blank rather than zero
+    assert plants.loc[3, ["hg_mass_lb", "hg_mass_lb_for_electricity"]].isna().all()
+
+
 def test_plant_counts_sum_subplant_sheet():
     """The plant sheet's unit and generator counts and CAPD flag should be summed from
     the subplant sheet, like its data columns, so that the plant and subplant sheets
