@@ -777,6 +777,104 @@ def test_validate_shaped_totals_raises_on_lost_months(
         validation.validate_shaped_totals(lower, monthly_fleet_data, 2025, group_keys)
 
 
+@pytest.mark.parametrize(
+    (
+        "cems_gross_generation",
+        "cems_fuel",
+        "eia_net_generation",
+        "eia_fuel",
+        "expected_net_generation",
+        "expected_fuel",
+    ),
+    [
+        # both CEMS and EIA are positive, so EIA net generation is scaled with the
+        # CEMS gross generation profile and EIA fuel with the CEMS fuel profile
+        ([100, 300], [60, 20], 200, 800, [50, 150], [600, 200]),
+        # EIA and CEMS are both zero, so the shaped data is zero
+        ([0, 0], [0, 0], 0, 0, [0, 0], [0, 0]),
+        # no CEMS gross generation, so EIA net generation is scaled with the CEMS fuel
+        # profile
+        ([0, 0], [60, 20], 200, 800, [150, 50], [600, 200]),
+        # generation-only units (no CEMS fuel), so EIA fuel is scaled with the CEMS
+        # gross generation profile
+        ([100, 300], [np.nan, np.nan], 200, 800, [50, 150], [200, 600]),
+        # all CEMS data is zero, so EIA data gets a flat profile
+        ([0, 0], [0, 0], 200, 800, [100, 100], [400, 400]),
+        # negative EIA net generation is spread evenly over the CEMS gross generation
+        # profile (shift of (-40 - 400) / 2 per hour)
+        ([100, 300], [60, 20], -40, 800, [-120, 80], [600, 200]),
+        # zero EIA net generation is spread evenly over the CEMS gross generation
+        # profile (shift of -400 / 2 per hour)
+        ([100, 300], [60, 20], 0, 800, [-100, 100], [600, 200]),
+        # zero EIA fuel scales the CEMS fuel profile to zero
+        ([100, 300], [60, 20], 200, 0, [50, 150], [0, 0]),
+    ],
+    ids=[
+        "scale_both_positive",
+        "zero_eia_and_cems",
+        "net_generation_shaped_with_fuel",
+        "fuel_shaped_with_generation_for_generation_only_units",
+        "flat_profile_when_cems_is_zero",
+        "shift_negative_net_generation",
+        "shift_zero_net_generation",
+        "scale_zero_eia_fuel",
+    ],
+)
+def test_shape_partial_cems_subplants_cases(
+    cems_gross_generation,
+    cems_fuel,
+    eia_net_generation,
+    eia_fuel,
+    expected_net_generation,
+    expected_fuel,
+):
+    """Monthly EIA-923 data of partial CEMS subplants should be shaped with the right
+    CEMS profile for each combination of zero, positive and negative data, and still
+    add up to the monthly EIA-923 totals.
+
+    `shape_partial_cems_subplants` picks a scaling factor, a shift factor or zeros for
+    each column depending on which EIA and CEMS totals are zero, positive or negative.
+    Each case covers one of these branches for a subplant with two hours of CEMS data.
+    The CEMS gross generation (25%, 75%) and fuel (75%, 25%) profiles are opposite, so
+    the shaped values show which profile was used. The partial subplant's CEMS data
+    should also be removed from the CEMS data, so it is not counted twice.
+    """
+    jan = pd.Timestamp("2025-01-01")
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": 1,
+            "report_date": jan,
+            "datetime_utc": pd.date_range("2025-01-01", periods=2, freq="h", tz="UTC"),
+            "gross_generation_mwh": cems_gross_generation,
+            "fuel_consumed_mmbtu": cems_fuel,
+            "hg_mass_lb": np.nan,
+        }
+    )
+    eia923_allocated = pd.DataFrame(
+        {
+            "plant_id_eia": [1],
+            "subplant_id": [1],
+            "report_date": [jan],
+            "hourly_data_source": ["partial_cems_subplant"],
+        }
+    )
+    # the other data columns are zero, so they are not needed in the assertions
+    for column in impute_hourly_profiles.DATA_COLUMNS:
+        eia923_allocated[column] = 0.0
+    eia923_allocated["net_generation_mwh"] = float(eia_net_generation)
+    eia923_allocated["fuel_consumed_mmbtu"] = float(eia_fuel)
+
+    remaining_cems, shaped = impute_hourly_profiles.shape_partial_cems_subplants(
+        cems, eia923_allocated, 2025
+    )
+
+    # the partial subplant's CEMS data is replaced by the shaped EIA data
+    assert remaining_cems.empty
+    np.testing.assert_allclose(shaped["net_generation_mwh"], expected_net_generation)
+    np.testing.assert_allclose(shaped["fuel_consumed_mmbtu"], expected_fuel)
+
+
 def _hourly_series(ba, timezone, months, values, columns, extra=None):
     """Hourly rows for `ba` in the given months of 2025, in its local time.
 
@@ -1708,3 +1806,57 @@ def test_remove_hg_in_non_cems_plant_months():
     )
 
     np.testing.assert_allclose(result["hg_mass_lb"], [np.nan, np.nan, 0.2, 0.3])
+
+
+def test_shape_partial_cems_subplants_uses_generation_profile_without_cems_fuel():
+    """EIA-923 fuel and emissions for a subplant with CEMS generation but no CEMS fuel
+    should follow the CEMS gross generation profile and add up to the EIA-923 totals.
+
+    This is the case for units that only report generation to CEMS (e.g. Healy 2).
+    Without a fuel profile, a flat profile would spread fuel and emissions evenly over
+    every hour, including hours when the unit was not generating.
+
+    Subplant 1 only reports generation to CEMS, in 2 of 4 hours. Subplant 2 reports
+    complete CEMS data and should be left in the CEMS data.
+    """
+    hours = pd.date_range("2025-01-01", periods=4, freq="h", tz="UTC")
+    jan = pd.Timestamp("2025-01-01")
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1] * 4 + [2] * 4,
+            "report_date": jan,
+            "datetime_utc": list(hours) * 2,
+            "gross_generation_mwh": [0, 30, 10, 0, 5, 5, 5, 5],
+            "fuel_consumed_mmbtu": [0, 0, 0, 0, 50, 50, 50, 50],
+            "hg_mass_lb": np.nan,
+        }
+    )
+    eia_monthly = {column: 0.0 for column in impute_hourly_profiles.DATA_COLUMNS}
+    eia_monthly.update(
+        {"net_generation_mwh": 36.0, "fuel_consumed_mmbtu": 400.0, "co2_mass_lb": 8e4}
+    )
+    eia923_allocated = pd.DataFrame(
+        [
+            {
+                "plant_id_eia": 1,
+                "subplant_id": 1,
+                "report_date": jan,
+                "hourly_data_source": "partial_cems_subplant",
+                **eia_monthly,
+            }
+        ]
+    )
+
+    remaining_cems, shaped = impute_hourly_profiles.shape_partial_cems_subplants(
+        cems, eia923_allocated, 2025
+    )
+
+    # subplant 2 stays in the CEMS data, subplant 1 is replaced by shaped EIA data
+    assert remaining_cems["subplant_id"].unique().tolist() == [2]
+    assert shaped["subplant_id"].unique().tolist() == [1]
+    # fuel and emissions follow the generation profile (0, 75%, 25%, 0)
+    np.testing.assert_allclose(shaped["fuel_consumed_mmbtu"], [0, 300, 100, 0])
+    np.testing.assert_allclose(shaped["co2_mass_lb"], [0, 6e4, 2e4, 0])
+    # net generation follows the gross generation profile, as before
+    np.testing.assert_allclose(shaped["net_generation_mwh"], [0, 27, 9, 0])

@@ -6,6 +6,7 @@ import pytest
 
 import oge.data_cleaning as data_cleaning
 import oge.helpers as helpers
+import oge.impute_hourly_profiles as impute_hourly_profiles
 
 
 @pytest.fixture
@@ -377,6 +378,139 @@ def test_identify_partial_cems_plants_keeps_battery_storage_as_eia():
     }
 
 
+def test_identify_partial_cems_subplants_uses_eia_for_generation_only_units():
+    """Subplant-months with a unit that reports generation but no fuel to CEMS should
+    use EIA-923 data (shaped with CEMS).
+
+    Units like Healy 2 and Sunnyside 1 leave heat input and emissions blank in every
+    operating hour. Before this fix, their subplant-months were labelled "cems", so
+    their EIA-923 fuel and emissions were dropped and the subplants showed zero CO2.
+
+    Each subplant has a single unit unless noted:
+    - subplant 1: generation but blank fuel in CEMS, fuel in EIA-923 (Healy 2).
+    - subplant 2: generation but zero fuel in CEMS, and no fuel in EIA-923 either. It
+      still uses EIA-923 data, which keeps its fuel at zero.
+    - subplant 3: two units, one idle (no generation or fuel) and one that reports
+      less fuel than EIA-923. An idle unit is not missing data, so this stays "cems".
+    - subplant 4: two units, one generation-only and one with fuel (a partial-year or
+      one-unit version of subplant 1).
+    - subplant 5: a normal unit with fuel in CEMS.
+    """
+    jan = pd.Timestamp("2025-01-01")
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 1, 2, 3, 3, 4, 4, 5],
+            "emissions_unit_id_epa": ["1", "1", "2", "3A", "3B", "4A", "4B", "5"],
+            "report_date": jan,
+            "gross_generation_mwh": [100, 50, 100, np.nan, 100, 100, 100, 100],
+            "fuel_consumed_mmbtu": [np.nan, np.nan, 0, np.nan, 500, np.nan, 1000, 1000],
+        }
+    )
+    eia923_allocated = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 2, 3, 4, 5],
+            "report_date": jan,
+            "fuel_consumed_mmbtu": [1500, 0, 1000, 2000, 1000],
+        }
+    )
+    units_in_subplant = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 2, 3, 4, 5],
+            "units_in_subplant": [1, 1, 2, 2, 1],
+        }
+    )
+
+    with patch.object(
+        data_cleaning,
+        "count_total_units_in_subplant",
+        return_value=units_in_subplant,
+    ):
+        result = data_cleaning.identify_partial_cems_subplants(
+            2025, cems, eia923_allocated
+        )
+
+    assert result.set_index("subplant_id")["hourly_data_source"].to_dict() == {
+        1: "partial_cems_subplant",
+        2: "partial_cems_subplant",
+        3: "cems",
+        4: "partial_cems_subplant",
+        5: "cems",
+    }
+
+
+def test_generation_only_units_use_eia_fuel_shaped_with_cems_generation():
+    """The EIA-923 fuel of a subplant with a generation-only unit should be added to
+    the plant, following the unit's CEMS gross generation profile.
+
+    This runs source identification and shaping together, as in the pipeline. The
+    plant has two single-unit subplants: subplant 1 only reports generation to CEMS
+    (Healy 2), and subplant 2 reports fuel normally. Since subplant 1 has no CEMS fuel
+    profile, its EIA-923 fuel has to be shaped with its CEMS gross generation.
+    """
+    hours = pd.date_range("2025-01-01", periods=2, freq="h", tz="UTC")
+    jan = pd.Timestamp("2025-01-01")
+    # one unit per subplant, so the unit data is also the subplant data
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 1, 2, 2],
+            "emissions_unit_id_epa": ["1", "1", "2", "2"],
+            "report_date": jan,
+            "datetime_utc": list(hours) * 2,
+            "gross_generation_mwh": [100.0, 300.0, 200.0, 200.0],
+            "fuel_consumed_mmbtu": [np.nan, np.nan, 1e6, 1e6],
+            "hg_mass_lb": np.nan,
+        }
+    )
+    eia923_allocated = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 2],
+            "generator_id": ["1", "2"],
+            "report_date": jan,
+            "plant_primary_fuel": "SUB",
+            "subplant_primary_fuel": "SUB",
+            "net_generation_mwh": [360.0, 360.0],
+            "fuel_consumed_mmbtu": [2e6, 2e6],
+            "fuel_consumed_for_electricity_mmbtu": [2e6, 2e6],
+            "co2_mass_lb": [4e8, 4e8],
+        }
+    )
+    for column in impute_hourly_profiles.DATA_COLUMNS:
+        if column not in eia923_allocated.columns:
+            eia923_allocated[column] = 0.0
+    units_in_subplant = pd.DataFrame(
+        {"plant_id_eia": 1, "subplant_id": [1, 2], "units_in_subplant": 1}
+    )
+
+    with patch.object(
+        data_cleaning,
+        "count_total_units_in_subplant",
+        return_value=units_in_subplant,
+    ):
+        eia923_allocated = data_cleaning.identify_hourly_data_source(
+            eia923_allocated, cems, 2025
+        )
+    remaining_cems, shaped = impute_hourly_profiles.shape_partial_cems_subplants(
+        cems.drop(columns="emissions_unit_id_epa"), eia923_allocated, 2025
+    )
+
+    sources = eia923_allocated.set_index("subplant_id")["hourly_data_source"].to_dict()
+    assert sources == {1: "partial_cems_subplant", 2: "cems"}
+    plant_fuel = pd.concat([remaining_cems, shaped])["fuel_consumed_mmbtu"].sum(
+        min_count=1
+    )
+    # subplant 1's EIA fuel is added to subplant 2's CEMS fuel
+    assert plant_fuel == pytest.approx(4e6)
+    # subplant 1's EIA fuel follows its CEMS generation profile (25%, 75%)
+    np.testing.assert_allclose(shaped["fuel_consumed_mmbtu"], [5e5, 1.5e6])
+    # subplant 1's EIA net generation also follows its CEMS generation profile
+    np.testing.assert_allclose(shaped["net_generation_mwh"], [90, 270])
+
+
 def test_calculate_subplant_efs_biomass_co2_fraction():
     """The biomass fraction is the share of each subplant-month's CO2 (not fuel) that
     comes from biomass, rounded to 4 decimals to remove floating-point error, and is
@@ -538,3 +672,69 @@ def test_aggregate_cems_to_subplant_only_sums_complete_hg():
         result["hg_mass_lb"].to_numpy(), [0.3, np.nan, 0, np.nan, np.nan]
     )
     assert result["fuel_consumed_mmbtu"].tolist() == [20, 20, 0, 0, 10]
+
+
+@pytest.fixture
+def plant_6559_allocated() -> pd.DataFrame:
+    """Allocated EIA-923 data for plant 6559 in 2025, with the double-counted GT/NG row
+    allocated to generator GT8 over two months, and another plant with a generator also
+    called GT8, which should never be removed.
+    """
+    return pd.DataFrame(
+        {
+            "report_date": pd.to_datetime(
+                ["2025-01-01", "2025-02-01", "2025-01-01", "2025-01-01"]
+            ),
+            "plant_id_eia": [6559, 6559, 6559, 1],
+            "generator_id": ["GT8", "GT8", "10", "GT8"],
+            "net_generation_mwh": [443_000.0, 443_676.0, 323_802.0, 50.0],
+            "fuel_consumed_mmbtu": [3_300_000.0, 3_357_791.0, 3_327_876.0, 500.0],
+        }
+    )
+
+
+def test_remove_double_counted_data_for_plant_6559(plant_6559_allocated, caplog):
+    """Plant 6559's GT8 data should be removed in 2025 while it still matches the values
+    that double count the plant's total, and the other generators and plants kept.
+    """
+    with caplog.at_level("WARNING"):
+        corrected = data_cleaning.remove_double_counted_data_for_plant_6559(
+            plant_6559_allocated, 2025
+        )
+    # both months of plant 6559's GT8 are removed
+    assert corrected[["plant_id_eia", "generator_id"]].values.tolist() == [
+        [6559, "10"],
+        [1, "GT8"],
+    ]
+    # no warning that the data may have been corrected upstream
+    assert caplog.text == ""
+
+
+def test_remove_double_counted_data_for_plant_6559_other_year(plant_6559_allocated):
+    """The data should not change in years other than 2025, which are not affected."""
+    corrected = data_cleaning.remove_double_counted_data_for_plant_6559(
+        plant_6559_allocated, 2024
+    )
+    pd.testing.assert_frame_equal(corrected, plant_6559_allocated)
+
+
+@pytest.mark.parametrize("corrected_generation_mwh", [12_000.0, None])
+def test_remove_double_counted_data_for_plant_6559_corrected_upstream(
+    plant_6559_allocated, caplog, corrected_generation_mwh
+):
+    """When GT8's data no longer matches the double-counted values, it should be kept
+    and a warning logged, so we know that EIA may have corrected the data and the
+    correction can be removed.
+
+    The scenarios are a corrected value, and missing data (e.g. if EIA removes the row).
+    """
+    is_gt8 = (plant_6559_allocated["plant_id_eia"] == 6559) & (
+        plant_6559_allocated["generator_id"] == "GT8"
+    )
+    plant_6559_allocated.loc[is_gt8, "net_generation_mwh"] = corrected_generation_mwh
+    with caplog.at_level("WARNING"):
+        corrected = data_cleaning.remove_double_counted_data_for_plant_6559(
+            plant_6559_allocated, 2025
+        )
+    pd.testing.assert_frame_equal(corrected, plant_6559_allocated)
+    assert "EIA may have corrected the data" in caplog.text
