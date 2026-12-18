@@ -611,6 +611,49 @@ def test_generation_by_fuel_splits_eia923_fuels(results):
     assert split.loc[[1, 2, 3], fuels].sum(axis=1).tolist() == [200.0, 50.0, -10.0]
 
 
+def test_generation_by_fuel_checks_negative_energy_sources(results):
+    """A subplant-month with a negative energy source should not be split, even where a
+    positive energy source of the same eGRID fuel category cancels it out.
+
+    Shares are checked for negative values before the energy sources are summed by
+    fuel category. Otherwise, a coal subplant with BIT +50, SUB -10 and NG +10 MWh
+    would sum to coal +40 and gas +10, with no negative category, and be split 80/20
+    instead of being assigned to its primary fuel.
+    """
+    pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 1],
+            "subplant_id": [1, 1, 1],
+            "report_date": ["2024-01-01"] * 3,
+            "energy_source_code": ["BIT", "SUB", "NG"],
+            "net_generation_mwh": [50.0, -10.0, 10.0],
+        }
+    ).to_csv(results / "outputs/2024/subplant_eia923_2024.csv.zip", index=False)
+    shares = output_egrid_file.calculate_eia923_fuel_shares(
+        "2024/", 2024, "net_generation_mwh"
+    )
+    # the subplant-month has no shares
+    assert shares.empty
+    subplants = pd.DataFrame(
+        {
+            "plant_id_eia": [1],
+            "subplant_id": [1],
+            "report_date": pd.to_datetime(["2024-01-01"]),
+            "net_generation_mwh": [100.0],
+            output_egrid_file.EGRID_FUEL_CATEGORY: ["coal"],
+        }
+    )
+    split = output_egrid_file.split_by_eia923_fuel(
+        subplants,
+        shares,
+        "net_generation_mwh",
+        output_egrid_file.GENERATION_BY_FUEL_COLUMNS,
+    )
+    # all of the subplant's generation is assigned to its primary fuel
+    assert split.loc[0, "net_generation_mwh_coal"] == 100.0
+    assert split.loc[0, "net_generation_mwh_gas"] == 0
+
+
 @pytest.fixture
 def solar_thermal_results(results):
     """The results fixture with plant 2's solar subplant changed to a solar thermal
@@ -1046,7 +1089,7 @@ def test_region_tables(results):
     - The ozone season sums May to September.
     - Rates by fuel type divide each fuel group's emissions by its generation or heat
       input, and are blank where a BA has none of the fuel group.
-    - The U.S. sheet sums every plant with a BA and has no BA columns.
+    - The U.S. sheet sums every BA and has no BA columns.
     """
     ba = output_egrid_file.build_region_table(2024, "2024/", "BA").set_index("BACODE")
     assert ba.index.tolist() == ["BA1", "BA2"]
@@ -1087,6 +1130,28 @@ def test_region_tables(results):
     assert us.loc[0, "USNGENAN"] == 1530.0
     assert us.loc[0, "USGENASO"] == 530.0
     assert "BACODE" not in us
+
+
+def test_region_tables_keep_plants_without_ba(results):
+    """Plants without a BA should be in the "NA" BA and in the U.S. sheet, as they are in
+    OGE's power sector results.
+
+    `helpers.assign_ba_code_to_plant` gives plants without a BA the code "NA", which
+    pandas reads as blank by default. If it did, these plants would be left out of the
+    BA and U.S. sheets, and the sheets' totals would no longer match OGE's power sector
+    results. Here the solar plant has no BA.
+    """
+    attributes_path = results / "2024/plant_data/plant_static_attributes.csv"
+    attributes = pd.read_csv(attributes_path)
+    attributes.loc[attributes["plant_id_eia"] == 2, "ba_code"] = "NA"
+    attributes.to_csv(attributes_path, index=False)
+    ba = output_egrid_file.build_region_table(2024, "2024/", "BA").set_index("BACODE")
+    # the solar plant is in the "NA" BA
+    assert ba.index.tolist() == ["BA1", "NA"]
+    assert ba.loc["NA", "BANGENAN"] == 500.0
+    # the U.S. sheet still sums every plant
+    us = output_egrid_file.build_region_table(2024, "2024/", "US")
+    assert us.loc[0, "USNGENAN"] == 1530.0
 
 
 def test_region_tables_use_egrid_fuel_categories(results):

@@ -428,8 +428,9 @@ NERC_REGION_NAMES = {
     "WECC": "Western Electricity Coordinating Council",
 }
 # plant static attribute that each regional sheet sums plants by, and the sheet's column
-# that identifies the region. The U.S. sheet sums the plants with a BA, as OGE's national
-# power sector results do, and has no identifying column
+# that identifies the region. The U.S. sheet sums the plants with a BA code, including
+# the "NA" code of plants without a BA, as OGE's national power sector results do, and
+# has no identifying column
 REGION_ATTRIBUTES = {
     "ST": ("state", "PSTATABB"),
     "NRL": ("nerc_region", "NERC"),
@@ -1303,10 +1304,13 @@ def calculate_eia923_fuel_shares(
     consumed from each eGRID fuel category, from OGE's EIA-923 data by subplant and
     energy source.
 
-    Shares are only calculated for subplant-months with a positive total and no fuel
-    with a negative value, since shares of a zero or negative total, or of fuels with
-    opposite signs, would not split the subplant's values sensibly. Subplant-months
-    with an energy source that has no eGRID fuel category are also left out.
+    Shares are only calculated for subplant-months with a positive total and no energy
+    source with a negative value, since shares of a zero or negative total, or of
+    fuels with opposite signs, would not split the subplant's values sensibly. The
+    negative values are checked for each energy source, before they are summed by fuel
+    category, so that a negative value isn't hidden by a positive value of the same
+    category. Subplant-months with an energy source that has no eGRID fuel category are
+    also left out.
 
     Args:
         path_prefix (str): prefix of the outputs folder of the year, e.g. "2024/".
@@ -1343,6 +1347,10 @@ def calculate_eia923_fuel_shares(
             validate="m:1",
         )
         eia923 = eia923[eia923["_merge"] == "left_only"].drop(columns="_merge")
+    # flag subplant-months with a negative energy source before summing by category,
+    # where a positive energy source of the same category could cancel it out
+    eia923["negative"] = eia923[column] < 0
+    has_negative = eia923.groupby(keys, dropna=False)["negative"].any()
     # value of each subplant-month by eGRID fuel category
     by_fuel = (
         eia923.groupby(keys + [EGRID_FUEL_CATEGORY], dropna=False)[column]
@@ -1352,10 +1360,10 @@ def calculate_eia923_fuel_shares(
     by_fuel = by_fuel.pivot(
         index=keys, columns=EGRID_FUEL_CATEGORY, values=column
     ).reindex(columns=EGRID_FUEL_CATEGORIES)
-    # only positive totals without negative fuels are split; fuels with blank values
-    # have no share
+    # only positive totals without negative energy sources are split; fuels with blank
+    # values have no share
     total = by_fuel.sum(axis=1, min_count=1)
-    splittable = (total > 0) & ~(by_fuel < 0).any(axis=1)
+    splittable = (total > 0) & ~has_negative.reindex(by_fuel.index, fill_value=False)
     shares = by_fuel[splittable].fillna(0).div(total[splittable], axis=0)
     shares.columns = [f"share_{category}" for category in shares.columns]
     return shares.reset_index()
@@ -1582,8 +1590,9 @@ def build_region_table(year: int, path_prefix: str, sheet: str) -> pd.DataFrame:
     subplants by OGE's fuel categories. Each region's data have one row for each fuel
     category and a total row, so that every regional sheet is calculated the same way.
     Generation and heat input from fuel groups that a region does not have are zero.
-    Plants without a region (or, for the U.S. sheet, without a BA) are left out, and if
-    no plant has a region, the table has no rows.
+    Plants without a BA are in the "NA" BA, and so in the U.S. sheet, as they are in
+    OGE's power sector results. Plants without a state or NERC region are left out, and
+    if no plant has a region, the table has no rows.
 
     Args:
         year (int): data year.
@@ -1614,11 +1623,17 @@ def build_region_table(year: int, path_prefix: str, sheet: str) -> pd.DataFrame:
         how="left",
         validate="m:1",
     )
+    # only empty values are read as blank, so that plants without a BA keep their "NA"
+    # BA code (see `helpers.assign_ba_code_to_plant`) and are in the BA and U.S. sheets,
+    # as they are in OGE's power sector results
+    regions = pd.read_csv(
+        results_folder(f"{path_prefix}plant_data/plant_static_attributes.csv"),
+        usecols=["plant_id_eia", attribute],
+        keep_default_na=False,
+        na_values=[""],
+    ).rename(columns={attribute: "region"})
     subplants = subplants.merge(
-        pd.read_csv(
-            results_folder(f"{path_prefix}plant_data/plant_static_attributes.csv"),
-            usecols=["plant_id_eia", attribute],
-        ).rename(columns={attribute: "region"}),
+        regions,
         on="plant_id_eia",
         how="left",
         validate="m:1",
@@ -1628,7 +1643,7 @@ def build_region_table(year: int, path_prefix: str, sheet: str) -> pd.DataFrame:
     if subplants.empty:
         logger.warning(f"No plant has a {attribute}, so the {sheet} sheet is empty")
         return pd.DataFrame(columns=[c for c, _, _ in get_egrid_columns(sheet, year)])
-    # the U.S. sheet is one region of every plant with a BA
+    # the U.S. sheet is one region of every plant with a BA code
     if code is None:
         subplants["region"] = "US"
     # monthly data of each region by fuel category, with a total row for each month

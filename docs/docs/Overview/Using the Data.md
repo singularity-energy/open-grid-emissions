@@ -39,7 +39,7 @@ OGE also publishes each year's annual results in the layout of EPA's eGRID data 
 * **Unit (UNT)**: CEMS-reporting units, from OGE's cleaned CEMS data, with unit attributes from EPA's CAMPD facility files and stack heights from EIA-860.
 * **Generator (GEN)**: generators, from OGE's EIA-923 data allocated to generators, with generator attributes from EIA-860.
 * **Plant (PLNT)**: plants, from OGE's plant results and plant attributes.
-* **State (ST), balancing authority (BA), NERC region (NRL), and U.S. (US)**: summed from OGE's subplant results, using each plant's `state`, `ba_code` and `nerc_region` in the plant static attributes. The U.S. sums every plant with a BA, so the BA and U.S. totals equal OGE's power sector results. Nonbaseload values on all four sheets are summed from the plant sheet, using each plant's nonbaseload factor (see [Nonbaseload Emission Rates](../Methodology/Emissions%20Calculations/Nonbaseload%20Emission%20Rates.md)).
+* **State (ST), balancing authority (BA), NERC region (NRL), and U.S. (US)**: summed from OGE's subplant results, using each plant's `state`, `ba_code` and `nerc_region` in the plant static attributes. Plants without a BA are in the "NA" BA, and the U.S. sums every BA, so the BA and U.S. totals equal OGE's power sector results. Nonbaseload values on all four sheets are summed from the plant sheet, using each plant's nonbaseload factor (see [Nonbaseload Emission Rates](../Methodology/Emissions%20Calculations/Nonbaseload%20Emission%20Rates.md)).
 
 * **Grid gross loss (GGL)**: OGE's grid gross loss for each interconnection and the U.S., from OGE's grid gross loss results (see below).
 
