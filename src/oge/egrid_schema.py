@@ -12,19 +12,25 @@ some columns from others, such as emission rates and resource mix. The headers a
 category names fix eGRID's typos and inconsistencies, such as "adjustement",
 "non-baseload" in some headers and "nonbaseload" in others, and a fuel-type input
 emission rate category described as "per MWh".
+
+OGE adds a subplant sheet, which is not in eGRID's data file, with the plant sheet's
+columns for each of OGE's subplants and the IDs of each subplant's units and
+generators.
 """
 
 import re
 
 from oge.constants import ConversionFactors
 
-# sheets of the eGRID data file, in workbook order. Each sheet name ends with the
-# two-digit data year, e.g. "PLNT23"
-EGRID_SHEETS = ["UNT", "GEN", "PLNT", "ST", "BA", "SRL", "NRL", "US", "GGL"]
+# sheets of the eGRID data file, in workbook order, plus OGE's subplant sheet (SUBP,
+# see `SUBPLANT_COLUMNS`). Each sheet name ends with the two-digit data year, e.g.
+# "PLNT23"
+EGRID_SHEETS = ["UNT", "GEN", "SUBP", "PLNT", "ST", "BA", "SRL", "NRL", "US", "GGL"]
 # description of each sheet, from the contents sheet of the eGRID data file
 EGRID_SHEET_DESCRIPTIONS = {
     "UNT": "Unit",
     "GEN": "Generator",
+    "SUBP": "Subplant",
     "PLNT": "Plant",
     "ST": "State",
     "BA": "Balancing authority area",
@@ -608,6 +614,62 @@ PLANT_COLUMNS = [
         ],
     ),
 ]
+# The subplant sheet is not in eGRID's data file. It has one row for each of OGE's
+# subplants, the smallest groups of a plant's units and generators whose CEMS and
+# EIA data can be matched without allocating them. Its descriptive columns are those
+# of the plant sheet that can differ between the subplants of a plant, plus the
+# subplant's ID, prime mover and net generation source; attributes of the whole plant,
+# such as its location, owner and BA, are only on the plant sheet
+SUBPLANT_ID_COLUMNS = [
+    ("SEQSUBP{yy}", "Subplant file sequence number"),
+    ("YEAR", "Data year"),
+    ("PSTATABB", "Plant state abbreviation"),
+    ("PNAME", "Plant name"),
+    ("ORISPL", "DOE/EIA ORIS plant or facility code"),
+    ("SUBPID", "Subplant ID"),
+    ("GENIDS", "EIA generator IDs"),
+    ("UNITIDS", "Unit IDs"),
+    ("CAPDFLAG", "CAPD program flag"),
+    ("NUMGEN", "Number of generators"),
+    ("NUMUNT", "Number of units"),
+    ("PRMVR", "Subplant primary prime mover"),
+    ("SPPRMFL", "Subplant primary fuel"),
+    ("SPFUELCT", "Subplant primary fuel category"),
+    (
+        "COALFLAG",
+        "Flag indicating if the subplant burned or generated any amount of coal",
+    ),
+    ("CAPFAC", "Subplant capacity factor"),
+    ("NAMEPCAP", "Subplant nameplate capacity (MW)"),
+    ("RMBMFLAG", "Biogas/ biomass subplant adjustment flag"),
+    ("CHPFLAG", "Combined heat and power (CHP) subplant adjustment flag"),
+    ("USETHRMO", "CHP subplant useful thermal output (MMBtu)"),
+    ("PWRTOHT", "CHP subplant power to heat ratio"),
+    ("ELCALLOC", "CHP subplant electric allocation factor"),
+    ("SPGENSRC", "Subplant annual net generation source"),
+]
+# The subplant sheet's data columns are the plant sheet's columns after its
+# identifying and descriptive block, with "SP" instead of the "PL" that starts some
+# plant codes (e.g. SPNGENAN for PLNGENAN). Nonbaseload
+# generation is left out, because nonbaseload factors are calculated for whole plants
+SUBPLANT_EXCLUDED_PLANT_CODES = ["PLNGENNB"]
+SUBPLANT_CODES = {
+    code: f"SP{code.removeprefix('PL')}" if code.startswith("PL") else code
+    for _, block in PLANT_COLUMNS[1:]
+    for code, _ in block
+    if code not in SUBPLANT_EXCLUDED_PLANT_CODES
+}
+SUBPLANT_COLUMNS = [(None, SUBPLANT_ID_COLUMNS)] + [
+    (
+        category,
+        [
+            (SUBPLANT_CODES[code], header.replace("Plant ", "Subplant ", 1))
+            for code, header in block
+            if code in SUBPLANT_CODES
+        ],
+    )
+    for category, block in PLANT_COLUMNS[1:]
+]
 # prefix, label and identifying columns of each regional sheet
 REGION_SHEETS = {
     "ST": (
@@ -647,6 +709,11 @@ REGION_SHEETS = {
         ],
     ),
     "US": ("US", "U.S.", [("YEAR", "Data year")]),
+}
+# prefix of the data column codes of the plant, subplant and regional sheets, e.g.
+# "PL" in PLNGENAN
+DATA_COLUMN_PREFIXES = {"PLNT": "PL", "SUBP": "SP"} | {
+    sheet: prefix for sheet, (prefix, _, _) in REGION_SHEETS.items()
 }
 # The state, BA, eGRID subregion, NERC region and U.S. sheets have their own
 # identifying columns followed by the same data columns. The data column codes start
@@ -994,6 +1061,7 @@ def get_egrid_columns(
         blocks = {
             "UNT": UNIT_COLUMNS,
             "GEN": GENERATOR_COLUMNS,
+            "SUBP": SUBPLANT_COLUMNS,
             "PLNT": PLANT_COLUMNS,
             "GGL": GRID_LOSS_COLUMNS,
         }[sheet]

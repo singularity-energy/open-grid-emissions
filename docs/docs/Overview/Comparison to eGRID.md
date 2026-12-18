@@ -92,6 +92,21 @@ The fuel columns mean different things on the plant sheet and on the regional sh
 
 The state, BA, NERC region, and U.S. sheets instead describe fleets, as OGE's other results do (see "Regional fuel totals" above): each subplant's generation, heat input, and emissions are assigned to the category of its primary fuel, so a region's coal columns describe its coal-fired subplants, including the other fuels they sometimes burn. This keeps a region's generation by fuel, resource mix, combustion heat input, and emission rates by fuel type (such as `BAGCO2RT`) on the same subplants, and makes the BA and U.S. fuel columns match OGE's power sector results. As a result, summing the plant sheet's fuel columns by state or BA does not reproduce the regional sheets' fuel columns, although the totals match, and the regional fuel columns differ from eGRID's, which sum each plant's EIA-923 generation by fuel. Each plant's fuel category (`PLFUELCT`) is the eGRID category of its primary fuel on both. The renewable, nonrenewable, combustion, and noncombustion totals are sums of the fuel columns: nonrenewables are coal, oil, gas, other fossil, and nuclear; renewables are biomass, hydro, wind, solar, and geothermal; combustion is coal, oil, gas, other fossil, and biomass. Other unknown/purchased fuel is in neither group, as in eGRID. Because storage has negative net generation, the other unknown/purchased fuel and hydro columns can be negative.
 
+#### Unit and subplant sheets in OGE's eGRID-format file
+
+OGE's eGRID-format workbook keeps eGRID's unit (`UNT`) and generator (`GEN`) sheets, and adds a subplant sheet (`SUBP`) between the generator and plant sheets. The plant sheet is summed from the subplant sheet, not from the unit or generator sheets.
+
+The unit sheet follows eGRID's approach. Units that report to CAMPD have their annual data from OGE's cleaned CEMS data. Units that don't report to CAMPD have their annual EIA-923 data, allocated to generators, with the generator ID as their unit ID. A generator has a row of its own unless it is in a subplant with CAMPD units, whose data are on those units' rows. There are two differences from eGRID:
+
+- eGRID uses EIA-923 boiler IDs for some of the units that don't report to CAMPD, at plants with no CAMPD units. OGE's subplant crosswalk does not have boiler IDs yet, so OGE uses generator IDs.
+- At plants with CAMPD units, eGRID only includes the other units that are wind, solar, hydro, nuclear, geothermal, or on a hand-curated list of biomass units, so the fuel and emissions of the plant's other combustion units are missing from its unit and plant sheets. OGE includes every generator that isn't in a subplant with CAMPD units.
+
+Units that did not operate during the year have zero heat input and emissions, rather than blanks, and blank mercury.
+
+The generator sheet has each generator's EIA-923 net generation, as in eGRID, so a plant's generators can add up to a different net generation than the plant sheet, which uses CEMS data for subplants with CAMPD units.
+
+The subplant sheet is not in eGRID. It has one row for each subplant in OGE's results, with the plant sheet's data columns, and its attribute columns are those that can differ between a plant's subplants. Each subplant lists the IDs of its rows on the unit sheet (`UNITIDS`) and of its generators (`GENIDS`), which link it to the unit and generator sheets, and counts them in `NUMUNT` and `NUMGEN`, as the plant sheet does. A subplant with CAMPD units lists their EPA unit IDs. A subplant without them lists its generators, which are units of their own on the unit sheet, so its unit IDs are the same as its generator IDs. The plant sheet's counts and CAPD flag are summed from its subplants, like its data columns. eGRID's plant unit count is the plant's number of rows on the unit file, but in OGE a few units and generators with no data belong to subplants that have no row in OGE's subplant results, such as CAMPD units that didn't operate all year. They're still on the unit and generator sheets, but aren't counted on the plant sheet, and a plant whose only CAMPD units are such units isn't flagged as reporting to CAMPD. A plant with no subplant rows at all isn't on the plant sheet.  
+
 ### 2b. eGRID2023 bugs
 
 Most of these bugs represent differences between the methodology described in the eGRID Technical Guide and the implemented [eGRID R production model](https://github.com/USEPA/egrid). Others, such as the capacity factor in leap years, are errors in both. 
@@ -203,7 +218,6 @@ OGE's eGRID-format workbook keeps eGRID's GGL columns, but fills them so that eG
 eGRID publishes these data that OGE does not produce, so the matching fields of OGE's eGRID-format workbook (see [Using the Data](Using%20the%20Data.md#files)) are blank:
 
 - **Mercury rates and regional mercury (39 fields, including the nonbaseload Hg rates):** these are also blank in eGRID2023. The plant sheet includes each plant's annual mercury, but only where the plant's mercury data is complete for the whole year, which no plant met in 2024 (see [Hg Emissions](../Methodology/Emissions%20Calculations/Hg%20Emissions.md)).
-- **A few generator attributes (2 fields):** each generator's number of boilers and data source.
 - **Demographics (DEMO, 65 fields):** EJScreen demographic indicators within 3 miles of each plant. The workbook doesn't include this sheet, which eGRID2025 also dropped.
 
 eGRID also publishes supporting resources that OGE doesn't: summary tables, a PDF technical guide, the eGRID Explorer, and GIS files for subregions.
