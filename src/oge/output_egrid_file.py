@@ -1691,8 +1691,8 @@ def build_region_table(year: int, path_prefix: str, sheet: str) -> pd.DataFrame:
     category and a total row, so that every regional sheet is calculated the same way.
     Generation and heat input from fuel groups that a region does not have are zero.
     Plants without a BA are in the "NA" BA, and so in the U.S. sheet, as they are in
-    OGE's power sector results. Plants without a state or NERC region are left out, and
-    if no plant has a region, the table has no rows.
+    OGE's power sector results. Plants without a state, eGRID subregion or NERC region
+    are left out, and if no plant has a region, the table has no rows.
 
     Args:
         year (int): data year.
