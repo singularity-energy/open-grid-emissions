@@ -503,6 +503,48 @@ def test_add_plant_egrid_subregion(monkeypatch):
     assert pd.isna(result.loc[7, "egrid_subregion"])
 
 
+def test_add_plant_egrid_subregion_alaska_before_2020(monkeypatch):
+    """Alaska plants before 2020 should match the crosswalk rows for NERC region AK,
+    while keeping the NERC region EIA-860 reported.
+
+    Before 2020, Alaska and Hawaii plants keep the ASCC and HICC regions that EIA-860
+    reported, or have no region, while the crosswalks use the state codes AK and HI
+    that eGRID adopted in 2020. Without matching on the state, these plants miss their
+    transmission owner and utility rows, and are left out of the subregion totals of
+    every year before 2020.
+
+    Both plants use the utility row for NERC region AK and utility 18963 (AKMS): plant
+    1 reports ASCC and plant 2 reports no region.
+    """
+    plants = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 2],
+            "state": ["AK", "AK"],
+            "ba_code": ["AKMS", "AKMS"],
+            "nerc_region": ["ASCC", pd.NA],
+        }
+    )
+    yearly_plants = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 2],
+            "transmission_distribution_owner_id": pd.array([pd.NA, pd.NA], "Int64"),
+            "utility_id_eia": [18963, 18963],
+            "report_date": pd.Timestamp("2019-01-01"),
+        }
+    )
+    monkeypatch.setattr(
+        helpers.load_data,
+        "load_pudl_table",
+        lambda table, columns=None: yearly_plants,
+    )
+    result = helpers.add_plant_egrid_subregion(plants, 2019).set_index("plant_id_eia")
+    assert list(result["egrid_subregion"]) == ["AKMS", "AKMS"]
+    # the published NERC region is unchanged, and the matching column is dropped
+    assert result.loc[1, "nerc_region"] == "ASCC"
+    assert pd.isna(result.loc[2, "nerc_region"])
+    assert "crosswalk_nerc_region" not in result
+
+
 def test_fill_egrid_subregion_from_crosswalk_conflicting_keys():
     """A key that maps to more than one subregion should raise an error, unless the
     step drops conflicting keys, as eGRID does for the utility and NERC assessment
@@ -564,12 +606,12 @@ def test_fill_egrid_subregion_from_crosswalk_replace():
 def test_egrid_subregion_crosswalk_values(file_name):
     """Rows added to the crosswalks by hand should use known sources and subregions.
 
-    Every row needs a source of EPA or oge, so that OGE's rows can be told
+    Every row needs a source of EPA or OGE, so that OGE's rows can be told
     apart from EPA's, and every subregion must be in egrid_nerc_subregions.csv, so a
     misspelled code can't create a new subregion.
     """
     crosswalk = load_data.load_egrid_subregion_crosswalk(file_name)
-    assert crosswalk["source"].isin(["EPA", "oge"]).all()
+    assert crosswalk["source"].isin(["EPA", "OGE"]).all()
     if "egrid_subregion" in crosswalk.columns:
         subregions = load_data.load_egrid_subregion_crosswalk(
             "egrid_nerc_subregions.csv"

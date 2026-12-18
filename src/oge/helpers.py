@@ -1177,6 +1177,12 @@ def add_plant_egrid_subregion(df: pd.DataFrame, year: int) -> pd.DataFrame:
     # the BA code without the state codes that OGE gives these plants (e.g. AKMS)
     state_ba_code = (df["ba_code"] == df["state"] + "MS").fillna(False)
     df["crosswalk_ba_code"] = df["ba_code"].mask(state_ba_code)
+    # the crosswalks use the state codes AK and HI as the NERC region of Alaska and
+    # Hawaii plants, which eGRID adopted in 2020, so match on a copy of the NERC region
+    # that uses them in every year, including before 2020, when plants keep the ASCC
+    # and HICC regions that EIA-860 reported, and plants without a reported region
+    alaska_hawaii = df["state"].isin(["AK", "HI"])
+    df["crosswalk_nerc_region"] = df["nerc_region"].mask(alaska_hawaii, df["state"])
 
     # 1. NERC regions within a single subregion, and Puerto Rico
     df["egrid_subregion"] = df["nerc_region"].map(
@@ -1197,8 +1203,17 @@ def add_plant_egrid_subregion(df: pd.DataFrame, year: int) -> pd.DataFrame:
     )
     df = fill_egrid_subregion_from_crosswalk(
         df,
-        transmission_xwalk.rename(columns={"ba_code": "crosswalk_ba_code"}),
-        on=["nerc_region", "crosswalk_ba_code", "transmission_distribution_owner_id"],
+        transmission_xwalk.rename(
+            columns={
+                "nerc_region": "crosswalk_nerc_region",
+                "ba_code": "crosswalk_ba_code",
+            }
+        ),
+        on=[
+            "crosswalk_nerc_region",
+            "crosswalk_ba_code",
+            "transmission_distribution_owner_id",
+        ],
     )
 
     # 4. NERC region, BA, transmission owner and utility, for plants that the
@@ -1209,9 +1224,14 @@ def add_plant_egrid_subregion(df: pd.DataFrame, year: int) -> pd.DataFrame:
     )
     df = fill_egrid_subregion_from_crosswalk(
         df,
-        utility_xwalk.rename(columns={"ba_code": "crosswalk_ba_code"}),
+        utility_xwalk.rename(
+            columns={
+                "nerc_region": "crosswalk_nerc_region",
+                "ba_code": "crosswalk_ba_code",
+            }
+        ),
         on=[
-            "nerc_region",
+            "crosswalk_nerc_region",
             "crosswalk_ba_code",
             "transmission_distribution_owner_id",
             "utility_id_eia",
@@ -1244,6 +1264,7 @@ def add_plant_egrid_subregion(df: pd.DataFrame, year: int) -> pd.DataFrame:
             "transmission_distribution_owner_id",
             "utility_id_eia",
             "crosswalk_ba_code",
+            "crosswalk_nerc_region",
         ]
     )
     df["egrid_subregion"] = df["egrid_subregion"].astype("string")
