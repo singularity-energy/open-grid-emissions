@@ -2662,18 +2662,19 @@ def calculate_nonbaseload_values(sums: pd.DataFrame) -> pd.DataFrame:
 def add_unit_and_generator_counts(
     tables: dict[str, pd.DataFrame],
 ) -> dict[str, pd.DataFrame]:
-    """Fills the values of the plant and subplant sheets that come from their rows on
-    the unit and generator sheets: the number of units and generators, the CAPD flag,
-    and on the subplant sheet, the EPA IDs of the subplant's CAMPD units and the IDs of
-    its generators. As in eGRID, a plant's number of units counts all of its rows on
-    the unit sheet, including generators of plants that don't report to CAMPD, while a
-    subplant's counts only its CAMPD units.
+    """Fills the values of the subplant and plant sheets that come from the unit and
+    generator sheets: the number of units and generators, the CAPD flag, and on the
+    subplant sheet, the IDs of the subplant's units and generators.
 
-    As in eGRID, the units of a plant include its CEMS units and the generators whose
-    data come from EIA-923 (see `build_unit_table`). A plant or subplant is flagged as
+    As in eGRID, the units of a subplant include its CEMS units and the generators
+    whose data come from EIA-923 (see `build_unit_table`). A subplant is flagged as
     reporting to EPA's Clean Air Markets Division if it has CEMS units, including
-    plants whose CEMS data only covers some of their subplants or months, whose
-    values then come partly from EIA.
+    subplants whose CEMS data only covers some months, whose values then come partly
+    from EIA.
+
+    The plant sheet's values are summed from the subplant sheet, like its data
+    columns, so they leave out units and generators of subplants that have no row on
+    the subplant sheet because they have no data in OGE's subplant results.
 
     Args:
         tables (dict[str, pd.DataFrame]): tables of the sheets, including UNT, GEN,
@@ -2681,46 +2682,54 @@ def add_unit_and_generator_counts(
 
     Returns:
         dict[str, pd.DataFrame]: the tables, with the counts and CAPD flags of the
-            plant and subplant sheets.
+            subplant and plant sheets.
     """
     tables = tables.copy()
-    # only the units that report to CAMPD have EPA unit IDs; the others have generator
-    # IDs, and are listed and counted with the generators on the subplant sheet
-    units = tables["UNT"].assign(
-        EPA_UNITID=tables["UNT"]["UNITID"].where(tables["UNT"]["CAPDFLAG"] == "Yes")
+    keys = ["ORISPL", "SUBPID"]
+    count_columns = ["NUMUNT", "NUMGEN", "UNITIDS", "GENIDS", "CAPDFLAG"]
+    # list and count each subplant's rows on the unit sheet. The unit IDs are CAMPD
+    # unit IDs for subplants with CAMPD units, and generator IDs for the others
+    units = (
+        tables["UNT"]
+        .groupby(keys, dropna=False)
+        .agg(
+            NUMUNT=("UNITID", "size"),
+            UNITIDS=("UNITID", list_ids),
+            CAPDFLAG=("CAPDFLAG", lambda flags: (flags == "Yes").any()),
+        )
+        .reset_index()
     )
-    # as in eGRID, a plant's units are all of its rows on the unit sheet, while a
-    # subplant's are its CAMPD units
-    unit_ids = {"PLNT": "UNITID", "SUBP": "EPA_UNITID"}
-    for sheet, keys in [("PLNT", ["ORISPL"]), ("SUBP", ["ORISPL", "SUBPID"])]:
-        # the lists of IDs are only on the subplant sheet, and are dropped from the
-        # plant sheet with the other columns it doesn't have
-        sheet_units = (
-            units.groupby(keys)
-            .agg(
-                NUMUNT=(unit_ids[sheet], "count"),
-                UNITIDS=("EPA_UNITID", list_ids),
-                CAPDFLAG=("CAPDFLAG", lambda flags: (flags == "Yes").any()),
-            )
-            .reset_index()
+    # list and count each subplant's rows on the generator sheet
+    generators = (
+        tables["GEN"]
+        .groupby(keys, dropna=False)
+        .agg(NUMGEN=("GENID", "size"), GENIDS=("GENID", list_ids))
+        .reset_index()
+    )
+    subplants = tables["SUBP"].drop(columns=count_columns, errors="ignore")
+    subplants = subplants.merge(units, on=keys, how="left", validate="1:1")
+    subplants = subplants.merge(generators, on=keys, how="left", validate="1:1")
+    # subplants without units or generators on those sheets have none
+    subplants[["NUMUNT", "NUMGEN"]] = subplants[["NUMUNT", "NUMGEN"]].fillna(0)
+    subplants["CAPDFLAG"] = subplants["CAPDFLAG"].eq(True)
+
+    # sum the subplants' counts and flags to their plants. Every plant on the plant
+    # sheet has subplants, since its values are summed from them
+    plant_counts = (
+        subplants.groupby("ORISPL", dropna=False)
+        .agg(
+            NUMUNT=("NUMUNT", "sum"),
+            NUMGEN=("NUMGEN", "sum"),
+            CAPDFLAG=("CAPDFLAG", "any"),
         )
-        sheet_units["CAPDFLAG"] = sheet_units["CAPDFLAG"].map(
-            {True: "Yes", False: None}
-        )
-        generators = (
-            tables["GEN"]
-            .groupby(keys)
-            .agg(NUMGEN=("GENID", "size"), GENIDS=("GENID", list_ids))
-            .reset_index()
-        )
-        rows = tables[sheet].drop(
-            columns=["NUMUNT", "NUMGEN", "UNITIDS", "GENIDS", "CAPDFLAG"],
-            errors="ignore",
-        )
-        rows = rows.merge(sheet_units, on=keys, how="left", validate="1:1")
-        rows = rows.merge(generators, on=keys, how="left", validate="1:1")
-        # plants and subplants without units or generators on those sheets have none
-        rows[["NUMUNT", "NUMGEN"]] = rows[["NUMUNT", "NUMGEN"]].fillna(0)
+        .reset_index()
+    )
+    plants = tables["PLNT"].drop(columns=count_columns, errors="ignore")
+    plants = plants.merge(plant_counts, on="ORISPL", how="left", validate="1:1")
+
+    # the CAPD flag is "Yes" or blank, as in eGRID
+    for sheet, rows in [("SUBP", subplants), ("PLNT", plants)]:
+        rows["CAPDFLAG"] = rows["CAPDFLAG"].map({True: "Yes", False: None})
         tables[sheet] = rows
     return tables
 

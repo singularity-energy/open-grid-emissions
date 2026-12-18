@@ -1358,6 +1358,76 @@ def test_plant_sheet_sums_subplant_sheet(results):
         ), plant_code
 
 
+def test_plant_counts_sum_subplant_sheet():
+    """The plant sheet's unit and generator counts and CAPD flag should be summed from
+    the subplant sheet, like its data columns, so that the plant and subplant sheets
+    agree.
+
+    Plant 1's subplant 1 has a CAMPD unit and a generator. Its subplant 2 has an idle
+    CAMPD unit and a generator, but no row on the subplant sheet, since it has no data
+    in OGE's subplant results. Plant 2's only subplant is an idle CAMPD unit without a
+    subplant row, so plant 2 has no row on the subplant or plant sheets.
+    """
+    tables = {
+        "UNT": pd.DataFrame(
+            {
+                "ORISPL": [1, 1, 1, 2],
+                "SUBPID": [1, 2, 2, 1],
+                "UNITID": ["1", "2", "GT2", "1"],
+                "CAPDFLAG": ["Yes", "Yes", None, "Yes"],
+            }
+        ),
+        "GEN": pd.DataFrame(
+            {
+                "ORISPL": [1, 1, 2],
+                "SUBPID": [1, 2, 1],
+                "GENID": ["ST1", "GT2", "ST1"],
+            }
+        ),
+        "SUBP": pd.DataFrame({"ORISPL": [1], "SUBPID": [1]}),
+        "PLNT": pd.DataFrame({"ORISPL": [1]}),
+    }
+    tables = output_egrid_file.add_unit_and_generator_counts(tables)
+    subplant = tables["SUBP"].iloc[0]
+    plant = tables["PLNT"].iloc[0]
+    # the subplant lists and counts its own unit and generator
+    assert subplant[["UNITIDS", "GENIDS", "NUMUNT", "NUMGEN", "CAPDFLAG"]].tolist() == [
+        "1",
+        "ST1",
+        1,
+        1,
+        "Yes",
+    ]
+    # the plant leaves out the units and generator of subplant 2
+    assert plant[["NUMUNT", "NUMGEN", "CAPDFLAG"]].tolist() == [1, 1, "Yes"]
+    # plant 2 is not added to the plant sheet
+    assert tables["PLNT"]["ORISPL"].tolist() == [1]
+
+
+def test_plant_capd_flag_follows_subplants():
+    """A plant whose only CAMPD units are in subplants without a row on the subplant
+    sheet should not be flagged as reporting to CAMPD, since none of the subplants
+    that make up its values are.
+    """
+    tables = {
+        "UNT": pd.DataFrame(
+            {
+                "ORISPL": [1, 1],
+                "SUBPID": [1, 2],
+                "UNITID": ["PV1", "1"],
+                "CAPDFLAG": [None, "Yes"],
+            }
+        ),
+        "GEN": pd.DataFrame({"ORISPL": [1], "SUBPID": [1], "GENID": ["PV1"]}),
+        "SUBP": pd.DataFrame({"ORISPL": [1], "SUBPID": [1]}),
+        "PLNT": pd.DataFrame({"ORISPL": [1]}),
+    }
+    tables = output_egrid_file.add_unit_and_generator_counts(tables)
+    assert pd.isna(tables["SUBP"].loc[0, "CAPDFLAG"])
+    assert pd.isna(tables["PLNT"].loc[0, "CAPDFLAG"])
+    assert tables["PLNT"].loc[0, "NUMUNT"] == 1
+
+
 def test_subplant_net_generation_source_from_cems_only(results):
     """A subplant whose net generation only comes from CEMS gross generation and
     ratios that do not use the plant's EIA-923 data (gross-to-net methods 5 to 7)
@@ -1689,15 +1759,17 @@ def test_egrid_tables_have_every_column(results):
     # plants with CEMS units report to EPA's Clean Air Markets Division
     assert plants.loc[1, "CAPDFLAG"] == "Yes"
     assert pd.isna(plants.loc[2, "CAPDFLAG"])
-    # the subplant sheet counts and lists each subplant's CAMPD units and generators.
-    # Plant 1's solar subplant has neither, and PV1 is a generator, not a CAMPD unit
+    # the subplant sheet counts and lists each subplant's rows on the unit and
+    # generator sheets. Plant 1's gas subplant lists its CAMPD units, plant 2's
+    # subplant lists PV1, which is a unit of its own, and plant 1's solar subplant has
+    # neither
     subplants = tables["SUBP"].set_index(["ORISPL", "SUBPID"])
     assert subplants.loc[(1, 1), ["NUMUNT", "NUMGEN"]].tolist() == [2, 1]
     assert subplants.loc[(1, 2), ["NUMUNT", "NUMGEN"]].tolist() == [0, 0]
-    assert subplants.loc[(2, 1), ["NUMUNT", "NUMGEN"]].tolist() == [0, 1]
+    assert subplants.loc[(2, 1), ["NUMUNT", "NUMGEN"]].tolist() == [1, 1]
     assert subplants.loc[(1, 1), ["UNITIDS", "GENIDS"]].tolist() == ["1, 2", "GT1"]
-    assert pd.isna(subplants.loc[(2, 1), "UNITIDS"])
-    assert subplants.loc[(2, 1), "GENIDS"] == "PV1"
+    assert subplants.loc[(2, 1), ["UNITIDS", "GENIDS"]].tolist() == ["PV1", "PV1"]
+    assert subplants.loc[(1, 2), ["UNITIDS", "GENIDS"]].isna().all()
     assert subplants.loc[(1, 1), "CAPDFLAG"] == "Yes"
     assert subplants.loc[[(1, 2), (2, 1)], "CAPDFLAG"].isna().all()
     # regional capacity sums the capacity of the plant sheet
