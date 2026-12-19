@@ -174,6 +174,10 @@ def clean_eia923(
         gen_fuel_allocated, year
     )
 
+    # remove Elwood Energy's (55199) 2025 data, which EIA-923 reports for turbines that
+    # EIA-860 splits across two plants, so that both plants use their CEMS data
+    gen_fuel_allocated = remove_eia923_data_for_plant_55199(gen_fuel_allocated, year)
+
     # manually update energy source code when OTH
     gen_fuel_allocated = update_energy_source_codes(gen_fuel_allocated, year)
 
@@ -386,6 +390,114 @@ def remove_double_counted_data_for_plant_6559(
         "6559, which double counts the plant's generation and fuel"
     )
     return gen_fuel_allocated[~is_gt8]
+
+
+def remove_eia923_data_for_plant_55199(
+    gen_fuel_allocated: pd.DataFrame, year: int
+) -> pd.DataFrame:
+    """Removes the 2025 EIA-923 generation and fuel of Elwood Energy (plant 55199), so
+    that its turbines' net generation is calculated from their CEMS data.
+
+    EIA-860 2025 moved six of Elwood Energy's nine gas turbines (GT1-GT4, GT8 and GT9)
+    to a new plant, MPH Elwood (69979), while EPA still reports all nine CEMS units
+    under facility 55199. EIA-923 2025 reports the output of all nine turbines under
+    55199 (191,685 MWh; 2,542,216 MMBtu) and nothing under 69979, so the allocation
+    assigns all of it to 55199's three remaining generators (GT5-GT7). Combined with
+    the CEMS data of all nine turbines, this roughly doubles the two plants' net
+    generation. The reported totals are correct but can't be split between the two
+    plants, so they are removed, and the CEMS data of both plants is converted to net
+    generation using the fleet gross-to-net ratio.
+
+    The split in EIA-860 2025 may itself be an error: the December 2025 EIA-860M still
+    reports all nine turbines at 55199, and 69979 first reports to EIA-923 in March
+    2026. If EIA moves the six turbines back to 55199 in EIA-860 2025, the allocation
+    spreads the same totals across all nine generators and this correction is no
+    longer needed.
+
+    The correction is only applied while 55199's allocated data still matches the
+    values above, is allocated only to GT5-GT7, and 69979 has no allocated data.
+    Otherwise, the data is kept and a warning is logged that says which upstream fix
+    the data suggests:
+    - EIA-923 reports data for 69979: this function is no longer needed.
+    - 55199's data is allocated to more generators than GT5-GT7, which means EIA-860
+      moved turbines back to 55199: this function is no longer needed, and the 2025
+      crosswalk rows mapping CEMS units to 69979 should start in 2026.
+    - 55199's totals changed in some other way: the data should be checked.
+
+    Args:
+        gen_fuel_allocated (pd.DataFrame): allocated generation and fuel data by
+            generator and energy source.
+        year (int): the year of the data.
+
+    Returns:
+        pd.DataFrame: `gen_fuel_allocated` without plant 55199's data in 2025.
+    """
+    # NOTE: (2026-12-19) temporary correction for EIA-923 2025 reporting all of Elwood
+    # Energy's generation under 55199 while EIA-860 2025 splits the plant, which EIA
+    # has been asked about. See https://github.com/cornerstone-data/egrid/issues/13.
+    # Remove if EIA revises either EIA-860 or EIA-923 so that they agree. We are also
+    # looking into correcting this upstream in PUDL; once PUDL makes the two consistent,
+    # this function is no longer needed, and the warnings below say whether the 2025
+    # crosswalk rows mapping CEMS units to 69979 should then start in 2026.
+    if year != 2025:
+        return gen_fuel_allocated
+
+    is_55199 = gen_fuel_allocated["plant_id_eia"] == 55199
+    generation = gen_fuel_allocated.loc[is_55199, "net_generation_mwh"].sum(min_count=1)
+    fuel = gen_fuel_allocated.loc[is_55199, "fuel_consumed_mmbtu"].sum(min_count=1)
+    generators = set(gen_fuel_allocated.loc[is_55199, "generator_id"])
+    remaining_generators = {"GT5", "GT6", "GT7"}
+    reports_69979 = (gen_fuel_allocated["plant_id_eia"] == 69979).any()
+    matches_combined_totals = (
+        not pd.isna(generation)
+        and not pd.isna(fuel)
+        and np.isclose(generation, 191_685, atol=1)
+        and np.isclose(fuel, 2_542_216, atol=1)
+    )
+
+    # if EIA-923 now reports the moved turbines under 69979, the two plants' EIA-923
+    # data match the EIA-860 split and the CEMS mapping, so nothing needs removing
+    if reports_69979:
+        logger.warning(
+            "EIA-923 now reports 2025 data for plant 69979 (MPH Elwood), so it no "
+            "longer combines all of Elwood Energy's turbines under plant 55199. The "
+            "data was not changed, and `remove_eia923_data_for_plant_55199` is no "
+            "longer needed and can be removed."
+        )
+        return gen_fuel_allocated
+
+    # if 55199's data is allocated to more generators than the three that EIA-860
+    # 2025 keeps at 55199, EIA-860 has moved turbines back to 55199, so its data
+    # matches its generators again, but the CEMS units mapped to 69979 no longer do
+    if not generators <= remaining_generators:
+        logger.warning(
+            "The 2025 EIA-923 data of plant 55199 is now allocated to generators "
+            f"{sorted(generators)}, not only {sorted(remaining_generators)}, so EIA-860 "
+            "appears to report Elwood Energy's turbines at 55199 again. The data was "
+            "not changed, and `remove_eia923_data_for_plant_55199` is no longer needed "
+            "and can be removed. The 2025 rows mapping CEMS units 55199/1-4, 8 and 9 "
+            "to plant 69979 in `epa_eia_crosswalk_manual.csv` should also start in "
+            "2026 instead."
+        )
+        return gen_fuel_allocated
+
+    # if 55199's totals changed in some other way, the data needs to be checked
+    # before deciding whether this correction still applies
+    if not matches_combined_totals:
+        logger.warning(
+            f"The 2025 EIA-923 data of plant 55199 ({generation} MWh; {fuel} MMBtu) "
+            "no longer matches the totals that combine all of Elwood Energy's turbines "
+            "(191,685 MWh; 2,542,216 MMBtu). EIA may have revised the data, so it was "
+            "not changed. Check whether `remove_eia923_data_for_plant_55199` is still "
+            "needed."
+        )
+        return gen_fuel_allocated
+
+    logger.info(
+        "Removing 2025 EIA-923 generation and fuel of plant 55199, which also covers "
+        "the turbines that EIA-860 moved to plant 69979"
+    )
+    return gen_fuel_allocated[~is_55199]
 
 
 def remove_generators_without_data(gen_fuel_allocated: pd.DataFrame) -> pd.DataFrame:

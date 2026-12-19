@@ -738,3 +738,110 @@ def test_remove_double_counted_data_for_plant_6559_corrected_upstream(
         )
     pd.testing.assert_frame_equal(corrected, plant_6559_allocated)
     assert "EIA may have corrected the data" in caplog.text
+
+
+@pytest.fixture
+def plant_55199_allocated() -> pd.DataFrame:
+    """Allocated EIA-923 data for plant 55199 in 2025, with the total of all nine
+    turbines split across generators GT5-GT7 over two months, and another plant with a
+    generator also called GT5, which should never be removed.
+    """
+    return pd.DataFrame(
+        {
+            "report_date": pd.to_datetime(
+                ["2025-01-01", "2025-01-01", "2025-02-01", "2025-02-01", "2025-01-01"]
+            ),
+            "plant_id_eia": [55199, 55199, 55199, 55199, 1],
+            "generator_id": ["GT5", "GT6", "GT7", "GT5", "GT5"],
+            "net_generation_mwh": [50_000.0, 50_000.0, 50_000.0, 41_685.0, 50.0],
+            "fuel_consumed_mmbtu": [
+                600_000.0,
+                600_000.0,
+                600_000.0,
+                742_216.0,
+                500.0,
+            ],
+        }
+    )
+
+
+def test_remove_eia923_data_for_plant_55199(plant_55199_allocated, caplog):
+    """Plant 55199's 2025 data should be removed while it still matches the totals
+    that combine the turbines of plants 55199 and 69979, and other plants kept.
+
+    The EIA-923 total covers all nine of Elwood Energy's turbines but is allocated
+    only to the three that EIA-860 2025 keeps at 55199, which double counts the CEMS
+    data of the six turbines it moved to 69979.
+    """
+    with caplog.at_level("WARNING"):
+        corrected = data_cleaning.remove_eia923_data_for_plant_55199(
+            plant_55199_allocated, 2025
+        )
+    # all of plant 55199's rows are removed, and the other plant's GT5 is kept
+    assert corrected[["plant_id_eia", "generator_id"]].values.tolist() == [[1, "GT5"]]
+    # no warning that the data may have been revised upstream
+    assert caplog.text == ""
+
+
+def test_remove_eia923_data_for_plant_55199_other_year(plant_55199_allocated):
+    """The data should not change in years other than 2025, when EIA-860 still reports
+    all nine turbines at 55199.
+    """
+    corrected = data_cleaning.remove_eia923_data_for_plant_55199(
+        plant_55199_allocated, 2024
+    )
+    pd.testing.assert_frame_equal(corrected, plant_55199_allocated)
+
+
+@pytest.mark.parametrize(
+    "scenario, expected_warning",
+    [
+        ("revised_total", "Check whether `remove_eia923_data_for_plant_55199`"),
+        ("missing_data", "Check whether `remove_eia923_data_for_plant_55199`"),
+        ("revised_eia860", "EIA-860 appears to report Elwood Energy's turbines"),
+        ("69979_data", "EIA-923 now reports 2025 data for plant 69979"),
+    ],
+)
+def test_remove_eia923_data_for_plant_55199_revised_upstream(
+    plant_55199_allocated, caplog, scenario, expected_warning
+):
+    """When the data suggests EIA has revised EIA-860 or EIA-923, the data should be
+    kept and a warning logged that says which fix it looks like, since each needs a
+    different follow-up (only an EIA-860 fix means the crosswalk rows mapping CEMS
+    units to 69979 should start in 2026).
+
+    The scenarios are:
+    - a revised 55199 total, which needs checking
+    - missing 55199 data (e.g. if EIA removes the rows), which needs checking
+    - a revised EIA-860 that moves GT1 back to 55199, so the allocation spreads the
+      same totals onto it
+    - EIA-923 reporting data for 69979, even with 55199's total unchanged
+    """
+    is_55199 = plant_55199_allocated["plant_id_eia"] == 55199
+    if scenario == "revised_total":
+        plant_55199_allocated.loc[is_55199, "net_generation_mwh"] = 20_000.0
+    elif scenario == "missing_data":
+        plant_55199_allocated.loc[is_55199, "net_generation_mwh"] = None
+    elif scenario == "revised_eia860":
+        # reassign February's GT5 row to GT1, which keeps 55199's totals unchanged
+        plant_55199_allocated.loc[3, "generator_id"] = "GT1"
+    else:
+        plant_55199_allocated.loc[len(plant_55199_allocated)] = [
+            pd.Timestamp("2025-01-01"),
+            69979,
+            "GT1",
+            100.0,
+            1_000.0,
+        ]
+    with caplog.at_level("WARNING"):
+        corrected = data_cleaning.remove_eia923_data_for_plant_55199(
+            plant_55199_allocated, 2025
+        )
+    # the data is kept unchanged
+    pd.testing.assert_frame_equal(corrected, plant_55199_allocated)
+    # the warning names the upstream fix the data suggests
+    assert expected_warning in caplog.text
+    # only an EIA-860 fix asks for the crosswalk rows to start in 2026
+    assert ("should also start in 2026" in caplog.text) == (
+        scenario == "revised_eia860"
+    )
