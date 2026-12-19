@@ -1730,45 +1730,6 @@ def load_puerto_rico_generators(year: int) -> pd.DataFrame:
     return apply_dtypes(generators)
 
 
-def load_epa_eia_crosswalk_from_raw() -> pd.DataFrame:
-    """Read in the EPA-EIA Crosswalk table downloaded from the EPA website.
-
-    This is only used in data_cleaning.remove_non_grid_connected_plants() to access the
-    MATCH_TYPE_GEN column, which identifies the units that CAMD identified as NGC.
-
-    Returns:
-        pd.DataFrame: EPA-EIA crosswalk table.
-    """
-
-    crosswalk = pd.read_csv(
-        downloads_folder("epa/epa_eia_crosswalk.csv"),
-        usecols=["CAMD_PLANT_ID", "EIA_PLANT_ID", "CAMD_UNIT_ID", "MATCH_TYPE_GEN"],
-    )
-
-    # remove leading zeros from the emissions_unit_id_epa
-    crosswalk["CAMD_UNIT_ID"] = crosswalk["CAMD_UNIT_ID"].str.lstrip("0")
-
-    # some eia plant ids are missing. Let us assume that the EIA and EPA plant ids
-    # match in this case
-    crosswalk["EIA_PLANT_ID"] = crosswalk["EIA_PLANT_ID"].fillna(
-        crosswalk["CAMD_PLANT_ID"]
-    )
-    # change the id to an int now that no plant ids are missing
-    crosswalk["EIA_PLANT_ID"] = crosswalk["EIA_PLANT_ID"].astype(int)
-
-    # rename the columns
-    crosswalk = crosswalk.rename(
-        columns={
-            "CAMD_PLANT_ID": "plant_id_epa",
-            "EIA_PLANT_ID": "plant_id_eia",
-            "CAMD_UNIT_ID": "emissions_unit_id_epa",
-            "MATCH_TYPE_GEN": "epa_match_type",
-        }
-    )
-
-    return crosswalk
-
-
 def load_epa_eia_crosswalk(year: int) -> pd.DataFrame:
     """Read in the manual EPA-EIA Crosswalk table.
 

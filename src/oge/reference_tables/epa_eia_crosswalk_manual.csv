@@ -333,7 +333,19 @@ plant_id_epa,emissions_unit_id_epa,plant_id_eia,generator_id,start_year,end_year
 54423,EU004,54423,ST1,,,EPA crosswalk generator matches generator_id
 54658,1,54658,CT,,,EPA crosswalk generator matches generator_id
 54658,1,54658,ST,,,EPA crosswalk generator matches generator_id
+228,10,228,7,,,CAMPD Facility database mapping
+228,9,228,6,,,CAMPD Facility database mapping
 247,7,247,4,,,CAMPD Facility database mapping
+259,1,259,1,,,CAMPD Facility database mapping
+259,2,259,2,,,CAMPD Facility database mapping
+259,3,259,3,,,CAMPD Facility database mapping
+259,4,259,4,,,CAMPD Facility database mapping
+271,5,271,5,,,CAMPD Facility database mapping
+271,6,271,6,,,CAMPD Facility database mapping
+271,7,271,7,,,CAMPD Facility database mapping
+273,3-1,273,3,,,CAMPD Facility database mapping
+310,1,310,ST1,,,CAMPD Facility database mapping
+310,2,310,2,,,CAMPD Facility database mapping
 310,3,310,3,,,CAMPD Facility database mapping
 310,4,310,4,,,CAMPD Facility database mapping
 634,1,634,ST1,,,CAMPD Facility database mapping

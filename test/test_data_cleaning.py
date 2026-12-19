@@ -222,6 +222,33 @@ def test_fill_emissions_for_non_emitting_resources():
     assert np.isnan(result.loc[2, "net_generation_mwh"])
 
 
+def test_remove_non_grid_connected_plants_keeps_camd_excluded_units():
+    """CEMS units should only be removed when their plant is not grid-connected, not
+    because EPA's crosswalk labels them "Manual CAMD Excluded".
+
+    The data has one plant from each case:
+    - Frontera (55098) is in `plants_not_connected_to_grid.csv`, so it is removed.
+    - 880101 has an EPA-only `88xxxx` plant ID, so it is removed.
+    - The Okeechobee units (60345) are labeled "Manual CAMD Excluded" by EPA but are
+      grid-connected, so they are kept. Removing them used to replace their measured
+      CEMS data with EIA-923 estimates.
+    """
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": [55098, 880101, 60345, 60345, 60345],
+            "emissions_unit_id_epa": ["1", "1", "OCEC1A", "OCEC1B", "OCEC1C"],
+            "fuel_consumed_mmbtu": [100.0, 100.0, 100.0, 100.0, 100.0],
+        }
+    )
+
+    result = data_cleaning.remove_non_grid_connected_plants(cems, 2025)
+
+    # only the grid-connected Okeechobee units are kept, with their columns unchanged
+    assert result["plant_id_eia"].tolist() == [60345, 60345, 60345]
+    assert result["emissions_unit_id_epa"].tolist() == ["OCEC1A", "OCEC1B", "OCEC1C"]
+    assert list(result.columns) == list(cems.columns)
+
+
 def test_remove_generators_without_data():
     df = pd.DataFrame(
         {

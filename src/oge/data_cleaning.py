@@ -1306,6 +1306,16 @@ def remove_non_grid_connected_plants(df: pd.DataFrame, year: int) -> pd.DataFram
     """Removes any records from a dataframe associated with plants that are not
     connected to the electricity grid.
 
+    Plants are removed if they are listed in plants_not_connected_to_grid.csv, which
+    includes every plant on eGRID's list of EPA plants not connected to the grid, or
+    if they have an EPA-only 88XXXX plant ID.
+
+    CEMS units that EPA's Power Sector Data Crosswalk labels "Manual CAMD Excluded"
+    are deliberately not removed. EPA says these units were excluded "mostly" because
+    they are not grid-connected, but the label also covers grid-connected units, such
+    as Okeechobee (60345), York units 5 and 6 (55524), and California units that
+    retired before the crosswalk's base year. eGRID does not use this label either.
+
     Args:
         df (pd.DataFrame): any pandas dataframe containing the column 'plant_id_eia'
         year (int): The data year
@@ -1332,28 +1342,6 @@ def remove_non_grid_connected_plants(df: pd.DataFrame, year: int) -> pd.DataFram
     logger.info(f"Removing {num_plants} plants that are not grid-connected")
 
     df = df[~df["plant_id_eia"].isin(ngc_plants)]
-
-    # for CEMS data, remove any units marked as "Manual CAMD Excluded".
-    # Their documentation notes: "Any CAMD units in the manual match file that should be
-    # excluded from the matching process, mostly due to the lack of a connection to the
-    # electricity grid (e.g., industrial boilers), are added to the crosswalk with an
-    # indicator that they were manually excluded."
-    if "emissions_unit_id_epa" in df.columns:
-        epa_crosswalk = load_data.load_epa_eia_crosswalk_from_raw()[
-            ["plant_id_eia", "emissions_unit_id_epa", "epa_match_type"]
-        ]
-        epa_ngc = epa_crosswalk[
-            epa_crosswalk["epa_match_type"] == "Manual CAMD Excluded"
-        ].drop_duplicates()
-        # merge into dataframe and exclude these plants
-        df = df.merge(
-            epa_ngc,
-            how="left",
-            on=["plant_id_eia", "emissions_unit_id_epa"],
-            validate="m:1",
-        )
-        df = df[df["epa_match_type"] != "Manual CAMD Excluded"]
-        df.drop(columns=["epa_match_type"], inplace=True)
 
     # according to the egrid documentation, any plants that have an id of 88XXXX are
     # not grid connected only keep plants that dont have an id of 88XXXX
