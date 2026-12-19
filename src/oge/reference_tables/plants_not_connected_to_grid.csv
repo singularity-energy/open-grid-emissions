@@ -2,23 +2,23 @@ plant_id_eia,state,plant_name_eia,start_date,end_date,notes
 478,CO,Zuni,,,Listed in eGRID2023 Table 5-2.
 1594,MA,Blackstone,,,Listed in eGRID2023 Table 5-2.
 2440,SC,AbiBow US Inc. - Catawba Operations,,,Listed in eGRID2023 Table 5-2.
-2549,NY,Huntley Power,,,Listed in eGRID2023 Table 5-2.
-2837,OH,Eastlake,,,Listed in eGRID2023 Table 5-2.
-10071,VA,Virginia Renewable Power-Portsmouth LLC,,,Listed in eGRID2023 Table 5-2.
-10111,MI,DTE Pontiac North LLC,,,Listed in eGRID2023 Table 5-2.
-10381,NC,Coastal Carolina Clean Power LLC,,,Listed in eGRID2023 Table 5-2.
-10675,CT,AES Thames,,,Listed in eGRID2023 Table 5-2.
+2549,NY,Huntley Power,2016-04-01,,"Sold its output in NYISO until NRG retired units 67 and 68 on March 1, 2016. EIA-923 reports through March 2016. Listed in eGRID2023 Table 5-2."
+2837,OH,Eastlake,2020-03-01,,Sold its output in PJM until units 1-3 were deactivated in April 2015 and units 4 and 5 were converted to synchronous condensers. EIA-923 reports through February 2020. Listed in eGRID2023 Table 5-2.
+10071,VA,Virginia Renewable Power-Portsmouth LLC,2016-01-01,,Sold its output in PJM until it was deactivated in 2015. EIA-923 reports through December 2015. Listed in eGRID2023 Table 5-2.
+10111,MI,DTE Pontiac North LLC,2010-01-01,,"Sold its output in MISO from 2007 to 2009, until GM phased out its Pontiac campus. EIA-923 reports through December 2009. In 2005 and 2006 it generated less than 1 GWh a year and bought most of the electricity it used. Listed in eGRID2023 Table 5-2."
+10381,NC,Coastal Carolina Clean Power LLC,2016-01-01,,Sold its output in CPLE until ReEnergy closed it in 2014. EIA-923 reports through December 2015. Listed in eGRID2023 Table 5-2.
+10675,CT,AES Thames,2011-02-01,,Sold its output until it shut down and filed for bankruptcy in early 2011. EIA-923 reports through January 2011. Listed in eGRID2023 Table 5-2.
 10788,WV,Chemours Belle Plant,,,Listed in eGRID2023 Table 5-2.
 50044,OH,The Ohio State University,,,Listed in eGRID2023 Table 5-2.
 50151,WV,UCC South Charleston Plant,,,Listed in eGRID2023 Table 5-2.
-50202,NY,"Niagara Generation, LLC",,,Listed in eGRID2023 Table 5-2.
+50202,NY,"Niagara Generation, LLC",2016-01-01,,Sold its output in NYISO. EIA-923 reports through December 2015. Listed in eGRID2023 Table 5-2.
 50247,OH,Smart Papers LLC,,,Listed in eGRID2023 Table 5-2.
 50607,PA,Veolia Energy Philadelphia - Schuylkill,,,Listed in eGRID2023 Table 5-2.
 52106,PA,Philadelphia Refinery,,,Not listed in eGRID2023 Table 5-2.
-54035,NC,Roanoke Valley Energy Facility I,,,Listed in eGRID2023 Table 5-2.
-54571,PA,North East Cogeneration Plant,,,Listed in eGRID2023 Table 5-2.
-54755,NC,Roanoke Valley Energy Facility II,,,Listed in eGRID2023 Table 5-2.
+54035,NC,Roanoke Valley Energy Facility I,2017-03-01,,"Sold its output to Dominion in PJM until PJM deactivated it on March 1, 2017. EIA-923 reports through February 2017. Listed in eGRID2023 Table 5-2."
+54571,PA,North East Cogeneration Plant,2011-01-01,,Sold its output until it was deactivated in October 2010. EIA-923 reports through December 2010. A 2016 plan to restart it has no EIA-923 or CEMS data. Listed in eGRID2023 Table 5-2.
+54755,NC,Roanoke Valley Energy Facility II,2018-01-01,,Sold its output to Dominion in PJM until it was deactivated in 2017. EIA-923 reports through December 2017. Listed in eGRID2023 Table 5-2.
 55098,TX,Frontera Generation Facility,2016-11-01,2023-05-01,Sold its output to Mexico from October 2016 until it reconnected to ERCOT in June 2023. EIA-923 reports no generation from November 2016 to May 2023. Listed in eGRID2023 Table 5-2.
-55422,FL,Desoto County Energy Park,,,Listed in eGRID2023 Table 5-2.
+55422,FL,Desoto County Energy Park,2015-01-01,,Sold its output in FPL. EIA-923 reports through December 2014. Listed in eGRID2023 Table 5-2.
 55703,TN,"Valero Refining Company-Tennessee, LLC",,,Listed in eGRID2023 Table 5-2.
 59073,MD,Cove Point LNG Terminal,,,Listed in eGRID2023 Table 5-2.

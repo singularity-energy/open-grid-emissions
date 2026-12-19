@@ -1352,6 +1352,10 @@ def remove_non_grid_connected_plants(df: pd.DataFrame, year: int) -> pd.DataFram
             "the first day of a month. Like report_date, each date should be the first "
             "day of the month it refers to."
         )
+    if (ngc_plants["start_date"] > ngc_plants["end_date"]).any():
+        raise ValueError(
+            "plants_not_connected_to_grid.csv has a start_date after its end_date."
+        )
 
     is_ngc = identify_non_grid_connected_records(df, ngc_plants, year)
 

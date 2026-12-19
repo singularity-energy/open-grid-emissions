@@ -277,6 +277,29 @@ def test_remove_non_grid_connected_plants_uses_report_date():
     assert (result["plant_id_eia"] == 55098).all()
 
 
+def test_remove_non_grid_connected_plants_with_open_ended_end_date():
+    """A plant with a start date but no end date should be kept before its start
+    date and removed in every month after it.
+
+    Huntley (2549) sold its output in NYISO until it retired in March 2016, after
+    which it is not grid-connected, so its 2016-03 record is kept and its 2016-04 and
+    2025-12 records are removed.
+    """
+    eia923 = pd.DataFrame(
+        {
+            "plant_id_eia": [2549, 2549, 2549],
+            "report_date": pd.to_datetime(
+                ["2016-03-01", "2016-04-01", "2025-12-01"]
+            ).astype("datetime64[s]"),
+        }
+    )
+
+    result = data_cleaning.remove_non_grid_connected_plants(eia923, 2016)
+
+    # only the month before Huntley's start date is kept
+    assert result["report_date"].dt.strftime("%Y-%m").tolist() == ["2016-03"]
+
+
 def test_remove_non_grid_connected_plants_uses_local_month_of_datetime_utc():
     """Hourly data without a `report_date` should be dated by the plant's local month,
     so that the hours at the end of a plant's time off the grid are removed even when
