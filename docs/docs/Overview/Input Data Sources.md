@@ -41,7 +41,7 @@ stoplight-id: input_data
 
 **EPA-EIA Power Sector Data Crosswalk**
 * **What is it**: Maps EPA plant IDs and unit IDs to EIA plant IDs and generator IDs
-* **How we use it**: To crosswalk data between CEMS and EIA-923, and to identify the CEMS units that the EPA excluded from the crosswalk because they are not connected to the grid
+* **How we use it**: To crosswalk data between CEMS and EIA-923, using the version of the crosswalk in PUDL, supplemented by OGE's manual crosswalk table
 * **More information**: [https://www.epa.gov/airmarkets/power-sector-data-crosswalk](https://www.epa.gov/airmarkets/power-sector-data-crosswalk)
 
 **EPA Clean Air Markets Program Data (CAMPD) facility attributes**

@@ -45,14 +45,6 @@ def test_download_eia930():
     print("DONE")
 
 
-def test_download_epa_psdc():
-    """Test that the EPA Power Sector Data crosswalk download works."""
-    download_data.download_epa_psdc(
-        psdc_url="https://github.com/USEPA/camd-eia-crosswalk/releases/download/v0.3/epa_eia_crosswalk.csv"
-    )
-    print("DONE")
-
-
 def test_download_campd_facility():
     """Test that the CAMPD facility attributes download works."""
     print("Will test the following years:\n", YEARS_TO_TEST)

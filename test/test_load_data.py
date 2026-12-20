@@ -643,12 +643,12 @@ def test_load_raw_eia923_state_fuel_increments(monkeypatch, tmp_path):
 
 
 def test_load_raw_eia923_source_and_disposition(monkeypatch, tmp_path):
-    """Each nonutility plant's gross generation, incoming electricity, station use and
-    direct use should be loaded from the raw EIA-923 Schedules 6 and 7, with PUDL's
-    column names, without the notes below the table.
+    """Each nonutility plant's sources and dispositions of electricity should be loaded
+    from the raw EIA-923 Schedules 6 and 7, with PUDL's column names, without the notes
+    below the table.
 
-    The column names have line breaks and extra spaces, and a missing value is written
-    as ".".
+    The column names have line breaks, extra spaces and underscores, and a missing
+    value is written as ".".
     """
     schedules = pd.DataFrame(
         {
@@ -661,6 +661,10 @@ def test_load_raw_eia923_source_and_disposition(monkeypatch, tmp_path):
             "Incoming\n Electricity": [200.0, ".", None],
             "Station_Use": [10.0, 1.0, None],
             "Direct_Use": [450.0, 20.0, None],
+            "Retail Sales": [0.0, 0.0, None],
+            "Sales\n for Resale": [40.0, 29.0, None],
+            "Tolling\n Agreements": [0.0, ".", None],
+            "Outgoing\n Electricity": [0.0, 0.0, None],
         }
     )
     (tmp_path / "eia923/f923_2024").mkdir(parents=True)
@@ -684,16 +688,80 @@ def test_load_raw_eia923_source_and_disposition(monkeypatch, tmp_path):
         "incoming_electricity_mwh",
         "station_use_mwh",
         "direct_use_mwh",
+        "retail_sales_mwh",
+        "sales_for_resale_mwh",
+        "tolling_agreements_mwh",
+        "outgoing_electricity_mwh",
     ]
     # the note below the table is dropped
     assert list(source_and_disposition["plant_id_eia"]) == [100, 101]
     first = source_and_disposition.iloc[0]
     assert first["gross_generation_mwh"] == 300.0
     assert first["direct_use_mwh"] == 450.0
+    assert first["sales_for_resale_mwh"] == 40.0
     # "." is a missing value, not zero
     assert pd.isna(source_and_disposition["incoming_electricity_mwh"].iloc[1])
     # a plant without a state keeps a blank state, so it can be left out later
     assert pd.isna(source_and_disposition["state"].iloc[1])
+
+
+def test_load_raw_eia923_source_and_disposition_before_2008(monkeypatch, tmp_path):
+    """The EIA-906/920 "Nonutility Source and Disposition" workbooks used before 2008
+    should be loaded into the same columns as the later EIA-923 workbooks.
+
+    These workbooks have upper-case column names, call incoming and outgoing
+    electricity "OTHER INCOMING ELECTRICITY" and "OTHER OUTGOING ELECTRICITY", repeat
+    the "PLANT CODE" column, and have no sector or tolling agreements columns, which
+    should be left blank rather than filled with zeros.
+    """
+    schedules = pd.DataFrame(
+        [
+            [2005, 100, "Operator A", 100, "Plant A", "WV", 14320.0, 107905.0, 98277.0],
+            [2005, 101, "Operator B", 101, "Plant B", "NY", 500.0, ".", "."],
+        ],
+        columns=[
+            "YEAR",
+            "PLANT CODE",
+            "OPERATOR NAME",
+            "PLANT CODE",
+            "PLANT NAME",
+            "PLANT STATE",
+            "GROSS GENERATION",
+            "OTHER INCOMING ELECTRICITY",
+            "DIRECT USE",
+        ],
+    ).assign(
+        **{
+            "SALES FOR RESALE": [0.0, 480.0],
+            "OTHER OUTGOING ELECTRICITY": [0.0, 20.0],
+        }
+    )
+    (tmp_path / "eia923/f906920_2005").mkdir(parents=True)
+    filepath = (
+        tmp_path / "eia923/f906920_2005/2005 Nonutility Source and Disposition.xlsx"
+    )
+    _write_excel_sheets(filepath, {"Page 1 Source and Disposition": (8, schedules)})
+    monkeypatch.setattr(
+        load_data, "find_downloaded_file", lambda directory, pattern: str(filepath)
+    )
+
+    source_and_disposition = load_data.load_raw_eia923_source_and_disposition(2005)
+
+    assert list(source_and_disposition["plant_id_eia"]) == [100, 101]
+    assert list(source_and_disposition["state"]) == ["WV", "NY"]
+    first = source_and_disposition.iloc[0]
+    # "OTHER INCOMING ELECTRICITY" is incoming electricity
+    assert first["incoming_electricity_mwh"] == 107905.0
+    assert first["direct_use_mwh"] == 98277.0
+    second = source_and_disposition.iloc[1]
+    assert second["sales_for_resale_mwh"] == 480.0
+    # "OTHER OUTGOING ELECTRICITY" is outgoing electricity
+    assert second["outgoing_electricity_mwh"] == 20.0
+    # columns that these workbooks don't have are blank, not zero
+    assert source_and_disposition["sector_id_eia"].isna().all()
+    assert source_and_disposition["tolling_agreements_mwh"].isna().all()
+    assert source_and_disposition["retail_sales_mwh"].isna().all()
+    assert (source_and_disposition["report_date"] == pd.Timestamp("2005-01-01")).all()
 
 
 def test_is_early_release_year(monkeypatch):

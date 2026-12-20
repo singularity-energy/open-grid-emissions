@@ -1306,6 +1306,26 @@ def remove_non_grid_connected_plants(df: pd.DataFrame, year: int) -> pd.DataFram
     """Removes any records from a dataframe associated with plants that are not
     connected to the electricity grid.
 
+    Plants are removed if they are listed in plants_not_connected_to_grid.csv, which
+    includes every plant on eGRID's list of EPA plants not connected to the grid, or
+    if they have an EPA-only 88XXXX plant ID.
+
+    A plant in plants_not_connected_to_grid.csv is only removed between its
+    `start_date` and `end_date`. Like `report_date`, these are the first day of a
+    month, and both months are included. A blank `start_date` or `end_date` means the
+    plant is not grid-connected from the beginning, or to the end, of the data. For
+    example, Frontera (55098) sold its output to Mexico from November 2016 until it
+    reconnected to ERCOT in June 2023, so its dates are 2016-11-01 and 2023-05-01.
+    Records are dated by their `report_date`, or by the local month of their
+    `datetime_utc` if they have no `report_date`. If a dataframe has neither, a plant's
+    records are only removed if the plant is not grid-connected for the whole year.
+
+    CEMS units that EPA's Power Sector Data Crosswalk labels "Manual CAMD Excluded"
+    are deliberately not removed. EPA says these units were excluded "mostly" because
+    they are not grid-connected, but the label also covers grid-connected units, such
+    as Okeechobee (60345), York units 5 and 6 (55524), and California units that
+    retired before the crosswalk's base year. eGRID does not use this label either.
+
     Args:
         df (pd.DataFrame): any pandas dataframe containing the column 'plant_id_eia'
         year (int): The data year
@@ -1314,52 +1334,117 @@ def remove_non_grid_connected_plants(df: pd.DataFrame, year: int) -> pd.DataFram
         pd.DataFrame: The df with NGCs removed
     """
 
-    # get the list of plant_id_eia from the static table
-    ngc_plants = list(
-        pd.read_csv(
-            reference_table_folder("plants_not_connected_to_grid.csv"),
-            dtype=get_dtypes(),
-        )["Plant ID"]
+    # load the plants that are not grid-connected, and the dates when they are not
+    ngc_plants = pd.read_csv(
+        reference_table_folder("plants_not_connected_to_grid.csv"),
+        dtype=get_dtypes(),
+        parse_dates=["start_date", "end_date"],
     )
+    if ngc_plants["plant_id_eia"].duplicated().any():
+        raise ValueError(
+            "plants_not_connected_to_grid.csv lists a plant more than once. Each plant "
+            "should have a single row with a single start and end date."
+        )
+    dates = ngc_plants[["start_date", "end_date"]].stack()
+    if (dates.dt.day != 1).any():
+        raise ValueError(
+            "plants_not_connected_to_grid.csv has a start_date or end_date that is not "
+            "the first day of a month. Like report_date, each date should be the first "
+            "day of the month it refers to."
+        )
+    if (ngc_plants["start_date"] > ngc_plants["end_date"]).any():
+        raise ValueError(
+            "plants_not_connected_to_grid.csv has a start_date after its end_date."
+        )
 
-    num_plants = len(
-        df[df["plant_id_eia"].isin(ngc_plants)]["plant_id_eia"].unique()
-    ) + len(
+    is_ngc = identify_non_grid_connected_records(df, ngc_plants, year)
+
+    num_plants = df.loc[is_ngc, "plant_id_eia"].nunique() + len(
         df[(df["plant_id_eia"] >= 880000) & (df["plant_id_eia"] < 890000)][
             "plant_id_eia"
         ].unique()
     )
     logger.info(f"Removing {num_plants} plants that are not grid-connected")
 
-    df = df[~df["plant_id_eia"].isin(ngc_plants)]
-
-    # for CEMS data, remove any units marked as "Manual CAMD Excluded".
-    # Their documentation notes: "Any CAMD units in the manual match file that should be
-    # excluded from the matching process, mostly due to the lack of a connection to the
-    # electricity grid (e.g., industrial boilers), are added to the crosswalk with an
-    # indicator that they were manually excluded."
-    if "emissions_unit_id_epa" in df.columns:
-        epa_crosswalk = load_data.load_epa_eia_crosswalk_from_raw()[
-            ["plant_id_eia", "emissions_unit_id_epa", "epa_match_type"]
-        ]
-        epa_ngc = epa_crosswalk[
-            epa_crosswalk["epa_match_type"] == "Manual CAMD Excluded"
-        ].drop_duplicates()
-        # merge into dataframe and exclude these plants
-        df = df.merge(
-            epa_ngc,
-            how="left",
-            on=["plant_id_eia", "emissions_unit_id_epa"],
-            validate="m:1",
-        )
-        df = df[df["epa_match_type"] != "Manual CAMD Excluded"]
-        df.drop(columns=["epa_match_type"], inplace=True)
+    df = df[~is_ngc]
 
     # according to the egrid documentation, any plants that have an id of 88XXXX are
     # not grid connected only keep plants that dont have an id of 88XXXX
     df = df[(df["plant_id_eia"] < 880000) | (df["plant_id_eia"] >= 890000)]
 
     return df
+
+
+def identify_non_grid_connected_records(
+    df: pd.DataFrame, ngc_plants: pd.DataFrame, year: int
+) -> pd.Series:
+    """Identifies the records of a dataframe that belong to a plant while it is not
+    connected to the grid.
+
+    Args:
+        df (pd.DataFrame): dataframe containing a 'plant_id_eia' column, and optionally
+            a 'report_date' or 'datetime_utc' column.
+        ngc_plants (pd.DataFrame): plants_not_connected_to_grid.csv, with one row per
+            plant and `start_date` and `end_date` columns parsed as datetimes, each the
+            first day of a month.
+        year (int): the data year.
+
+    Returns:
+        pd.Series: boolean series with the same index as `df`, True for the records of a
+            plant while it is not grid-connected.
+    """
+    ngc_plants = ngc_plants.set_index("plant_id_eia")
+    is_listed = df["plant_id_eia"].isin(ngc_plants.index)
+
+    # plants without a start or end date are not grid-connected in any year
+    always_ngc = ngc_plants[
+        ngc_plants["start_date"].isna() & ngc_plants["end_date"].isna()
+    ].index
+    is_always_ngc = df["plant_id_eia"].isin(always_ngc)
+
+    # the remaining listed plants have a start or end date
+    is_dated = (is_listed & ~is_always_ngc).to_numpy()
+    if not is_dated.any():
+        return is_always_ngc
+
+    # look up the dates when each of these plants is not grid-connected. A blank start
+    # or end date is open-ended. Positional arrays are used because df's index may not
+    # be unique
+    dated_records = df.loc[is_dated]
+    start_date = (
+        dated_records["plant_id_eia"]
+        .map(ngc_plants["start_date"])
+        .fillna(pd.Timestamp.min)
+        .to_numpy()
+    )
+    end_date = (
+        dated_records["plant_id_eia"]
+        .map(ngc_plants["end_date"])
+        .fillna(pd.Timestamp.max)
+        .to_numpy()
+    )
+
+    # date each record by its report month. CEMS data doesn't have a report_date until
+    # after this step, so calculate the local month of each hour for these plants.
+    # Data without any date (e.g. a list of plant IDs) is only removed if the plant is
+    # not grid-connected for the whole year
+    if "report_date" in df.columns:
+        record_date = dated_records["report_date"].to_numpy()
+        is_dated_ngc = (start_date <= record_date) & (record_date <= end_date)
+    elif "datetime_utc" in df.columns:
+        record_date = load_data.add_report_date(
+            dated_records[["plant_id_eia", "datetime_utc"]]
+        )["report_date"].to_numpy()
+        is_dated_ngc = (start_date <= record_date) & (record_date <= end_date)
+    else:
+        is_dated_ngc = (start_date <= pd.Timestamp(year=year, month=1, day=1)) & (
+            pd.Timestamp(year=year, month=12, day=1) <= end_date
+        )
+
+    is_ngc = is_always_ngc.to_numpy().copy()
+    is_ngc[is_dated] = is_dated_ngc
+
+    return pd.Series(is_ngc, index=df.index)
 
 
 def remove_unmapped_fuel(cems: pd.DataFrame, year: int) -> pd.DataFrame:

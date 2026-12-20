@@ -333,7 +333,19 @@ plant_id_epa,emissions_unit_id_epa,plant_id_eia,generator_id,start_year,end_year
 54423,EU004,54423,ST1,,,EPA crosswalk generator matches generator_id
 54658,1,54658,CT,,,EPA crosswalk generator matches generator_id
 54658,1,54658,ST,,,EPA crosswalk generator matches generator_id
+228,10,228,7,,,CAMPD Facility database mapping
+228,9,228,6,,,CAMPD Facility database mapping
 247,7,247,4,,,CAMPD Facility database mapping
+259,1,259,1,,,CAMPD Facility database mapping
+259,2,259,2,,,CAMPD Facility database mapping
+259,3,259,3,,,CAMPD Facility database mapping
+259,4,259,4,,,CAMPD Facility database mapping
+271,5,271,5,,,CAMPD Facility database mapping
+271,6,271,6,,,CAMPD Facility database mapping
+271,7,271,7,,,CAMPD Facility database mapping
+273,3-1,273,3,,,CAMPD Facility database mapping
+310,1,310,ST1,,,CAMPD Facility database mapping
+310,2,310,2,,,CAMPD Facility database mapping
 310,3,310,3,,,CAMPD Facility database mapping
 310,4,310,4,,,CAMPD Facility database mapping
 634,1,634,ST1,,,CAMPD Facility database mapping
@@ -384,6 +396,12 @@ plant_id_epa,emissions_unit_id_epa,plant_id_eia,generator_id,start_year,end_year
 2539,2,2539,2,,,CAMPD Facility database mapping
 2539,3,2539,3,,,CAMPD Facility database mapping
 2539,4,2539,4,,,CAMPD Facility database mapping
+2549,63,2549,63,,,CAMPD Facility database mapping
+2549,64,2549,64,,,CAMPD Facility database mapping
+2549,65,2549,65,,,CAMPD Facility database mapping
+2549,66,2549,66,,,CAMPD Facility database mapping
+2549,67,2549,67,,,CAMPD Facility database mapping
+2549,68,2549,S68,,,CAMPD Facility database mapping
 2629,3,2629,3,,,CAMPD Facility database mapping
 2629,4,2629,4,,,CAMPD Facility database mapping
 2629,5,2629,5,,,CAMPD Facility database mapping
@@ -441,9 +459,21 @@ plant_id_epa,emissions_unit_id_epa,plant_id_eia,generator_id,start_year,end_year
 8906,30,8906,3,,,CAMPD Facility database mapping
 8906,40,8906,4,,,CAMPD Facility database mapping
 8906,50,8906,ST5,,,CAMPD Facility database mapping
+10071,BLR01A,10071,GEN1,,,CAMPD Facility database mapping
+10071,BLR01B,10071,GEN1,,,CAMPD Facility database mapping
+10071,BLR01C,10071,GEN1,,,CAMPD Facility database mapping
+10071,BLR02A,10071,GEN2,,,CAMPD Facility database mapping
+10071,BLR02B,10071,GEN2,,,CAMPD Facility database mapping
+10071,BLR02C,10071,GEN2,,,CAMPD Facility database mapping
+10111,EUBHB9,10111,GEN1,,,CAMPD Facility database mapping
+10381,BLR01A,10381,GEN1,,,CAMPD Facility database mapping
+10381,BLR01B,10381,GEN1,,,CAMPD Facility database mapping
 10618,1,10618,GEN1,,,CAMPD Facility database mapping
 10618,1,10618,GEN2,,,CAMPD Facility database mapping
+10675,UNITA,10675,GEN1,,,CAMPD Facility database mapping
+10675,UNITB,10675,GEN1,,,CAMPD Facility database mapping
 50012,BLR4,50012,GEN3,,,CAMPD Facility database mapping
+50202,1,50202,GEN1,,,CAMPD Facility database mapping
 50459,1,50459,GT,,,CAMPD Facility database mapping
 50459,1,50459,ST,,,CAMPD Facility database mapping
 50797,1001,50797,GEN1,,,CAMPD Facility database mapping
@@ -452,21 +482,33 @@ plant_id_epa,emissions_unit_id_epa,plant_id_eia,generator_id,start_year,end_year
 50855,1,50855,GEN2,,,CAMPD Facility database mapping
 50855,2,50855,GEN2,,,CAMPD Facility database mapping
 50855,2,50855,GEN3,,,CAMPD Facility database mapping
+54035,1,54035,GEN1,,,CAMPD Facility database mapping
 54138,1GTDB,54138,GTG,,,CAMPD Facility database mapping
 54425,1,54425,GT1,,,CAMPD Facility database mapping
 54425,2,54425,GT2,,,CAMPD Facility database mapping
 54658,6,55833,CTP,,2008,"Matches CAMPD mapping of generator at plant of same name, changes plant ID in 2009"
 55833,6,55833,CTP,2009,,"Matches CAMPD mapping of generator at plant of same name, changes plant ID in 2009"
+54571,1,54571,GEN1,,,CAMPD Facility database mapping
+54571,1,54571,GEN3,,,CAMPD Facility database mapping
+54571,2,54571,GEN2,,,CAMPD Facility database mapping
+54571,2,54571,GEN3,,,CAMPD Facility database mapping
+54755,2,54755,GEN2,,,CAMPD Facility database mapping
 55082,AA-001,55082,1,,,CAMPD Facility database mapping
 55082,AA-002,55082,2,,,CAMPD Facility database mapping
 55082,AA-003,55082,3,,,CAMPD Facility database mapping
 55082,AA-004,55082,4,,,CAMPD Facility database mapping
 55082,AA-005,55082,5,,,CAMPD Facility database mapping
 55082,AA-006,55082,6,,,CAMPD Facility database mapping
+55098,1,55098,GEN1,,,CAMPD Facility database mapping
+55098,1,55098,GEN3,,,CAMPD Facility database mapping
+55098,2,55098,GEN2,,,CAMPD Facility database mapping
+55098,2,55098,GEN3,,,CAMPD Facility database mapping
 55303,AA-001,55303,A001,,,CAMPD Facility database mapping
 55303,AA-002,55303,A002,,,CAMPD Facility database mapping
 55303,AA-003,55303,A003,,,CAMPD Facility database mapping
 55303,AA-004,55303,A004,,,CAMPD Facility database mapping
+55422,CT1,55422,DES1,,,CAMPD Facility database mapping
+55422,CT2,55422,DES2,,,CAMPD Facility database mapping
 55494,CT1,55494,CT3,,,CAMPD Facility database mapping
 55494,CT2,55494,CT4,,,CAMPD Facility database mapping
 55494,CT3,55494,CT1,,,CAMPD Facility database mapping

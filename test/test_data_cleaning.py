@@ -222,6 +222,138 @@ def test_fill_emissions_for_non_emitting_resources():
     assert np.isnan(result.loc[2, "net_generation_mwh"])
 
 
+def test_remove_non_grid_connected_plants_keeps_camd_excluded_units():
+    """CEMS units should only be removed when their plant is not grid-connected, not
+    because EPA's crosswalk labels them "Manual CAMD Excluded".
+
+    The data has one plant from each case:
+    - Blackstone (1594) is in `plants_not_connected_to_grid.csv` without dates, so it
+      is removed.
+    - 880101 has an EPA-only `88xxxx` plant ID, so it is removed.
+    - The Okeechobee units (60345) are labeled "Manual CAMD Excluded" by EPA but are
+      grid-connected, so they are kept. Removing them used to replace their measured
+      CEMS data with EIA-923 estimates.
+    """
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": [1594, 880101, 60345, 60345, 60345],
+            "emissions_unit_id_epa": ["11", "1", "OCEC1A", "OCEC1B", "OCEC1C"],
+            "fuel_consumed_mmbtu": [100.0, 100.0, 100.0, 100.0, 100.0],
+        }
+    )
+
+    result = data_cleaning.remove_non_grid_connected_plants(cems, 2025)
+
+    # only the grid-connected Okeechobee units are kept, with their columns unchanged
+    assert result["plant_id_eia"].tolist() == [60345, 60345, 60345]
+    assert result["emissions_unit_id_epa"].tolist() == ["OCEC1A", "OCEC1B", "OCEC1C"]
+    assert list(result.columns) == list(cems.columns)
+
+
+def test_remove_non_grid_connected_plants_uses_report_date():
+    """A plant with dates in `plants_not_connected_to_grid.csv` should only be removed
+    in the months between its start and end dates, both inclusive.
+
+    Frontera (55098) sold its output to Mexico from November 2016 until it reconnected
+    to ERCOT in June 2023. Its EIA-923 data has a record in each month at either end
+    of that period. Blackstone (1594) has no dates, so it is removed in every month.
+    """
+    eia923 = pd.DataFrame(
+        {
+            "plant_id_eia": [55098, 55098, 55098, 55098, 1594],
+            "report_date": pd.to_datetime(
+                ["2016-10-01", "2016-11-01", "2023-05-01", "2023-06-01", "2023-06-01"]
+            ).astype("datetime64[s]"),
+        }
+    )
+
+    result = data_cleaning.remove_non_grid_connected_plants(eia923, 2023)
+
+    # only Frontera's months on either side of its time off the grid are kept
+    assert result["report_date"].dt.strftime("%Y-%m").tolist() == [
+        "2016-10",
+        "2023-06",
+    ]
+    assert (result["plant_id_eia"] == 55098).all()
+
+
+def test_remove_non_grid_connected_plants_with_open_ended_end_date():
+    """A plant with a start date but no end date should be kept before its start
+    date and removed in every month after it.
+
+    Huntley (2549) sold its output in NYISO until it retired in March 2016, after
+    which it is not grid-connected, so its 2016-03 record is kept and its 2016-04 and
+    2025-12 records are removed.
+    """
+    eia923 = pd.DataFrame(
+        {
+            "plant_id_eia": [2549, 2549, 2549],
+            "report_date": pd.to_datetime(
+                ["2016-03-01", "2016-04-01", "2025-12-01"]
+            ).astype("datetime64[s]"),
+        }
+    )
+
+    result = data_cleaning.remove_non_grid_connected_plants(eia923, 2016)
+
+    # only the month before Huntley's start date is kept
+    assert result["report_date"].dt.strftime("%Y-%m").tolist() == ["2016-03"]
+
+
+def test_remove_non_grid_connected_plants_uses_local_month_of_datetime_utc():
+    """Hourly data without a `report_date` should be dated by the plant's local month,
+    so that the hours at the end of a plant's time off the grid are removed even when
+    they fall in the next month in UTC.
+
+    Frontera (55098) is in the US/Central timezone, and is not grid-connected until the
+    end of May 2023. 2023-06-01 04:00 UTC is still 2023-05-31 in local time, so it is
+    removed, while 2023-06-01 06:00 UTC is June 1 in local time, so it is kept.
+    """
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": [55098, 55098],
+            "emissions_unit_id_epa": ["1", "1"],
+            "datetime_utc": pd.to_datetime(
+                ["2023-06-01 04:00", "2023-06-01 06:00"], utc=True
+            ),
+        }
+    )
+    plant_timezone = pd.DataFrame(
+        {"plant_id_eia": [55098], "timezone": ["America/Chicago"]}
+    )
+
+    with patch.object(
+        data_cleaning.load_data, "load_pudl_table", return_value=plant_timezone
+    ):
+        result = data_cleaning.remove_non_grid_connected_plants(cems, 2023)
+
+    # only the hour that is in June in local time is kept, without a report_date column
+    assert result["datetime_utc"].tolist() == [
+        pd.Timestamp("2023-06-01 06:00", tz="UTC")
+    ]
+    assert list(result.columns) == list(cems.columns)
+
+
+def test_remove_non_grid_connected_plants_without_dates_uses_whole_year():
+    """Data without any date, such as a list of CEMS unit IDs, should only lose a
+    plant in the years when the plant is not grid-connected for the whole year.
+
+    Frontera (55098) is not grid-connected from November 2016 to May 2023, so it is
+    removed in 2020 but kept in 2016 and 2023, when it was on the grid for part of the
+    year.
+    """
+    cems_ids = pd.DataFrame(
+        {"plant_id_eia": [55098, 55098], "emissions_unit_id_epa": ["1", "2"]}
+    )
+
+    # Frontera is kept in the years when it was on the grid for part of the year
+    for year in [2016, 2023]:
+        result = data_cleaning.remove_non_grid_connected_plants(cems_ids, year)
+        assert len(result) == 2, year
+    # and removed in a year when it was off the grid for the whole year
+    assert data_cleaning.remove_non_grid_connected_plants(cems_ids, 2020).empty
+
+
 def test_remove_generators_without_data():
     df = pd.DataFrame(
         {

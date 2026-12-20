@@ -398,20 +398,6 @@ def download_raw_eia930a(year: int):
     download_helper(download_url, download_filepath)
 
 
-def download_epa_psdc(psdc_url: str):
-    """Downloads the EPA's Power Sector Data Crosswalk.
-
-    Check for new releases at https://github.com/USEPA/camd-eia-crosswalk.
-
-    Args:
-        psdc_url (str): the url to the csv file hosted on github
-    """
-    os.makedirs(downloads_folder("epa"), exist_ok=True)
-    filename = psdc_url.split("/")[-1]
-    download_path = downloads_folder(f"epa/{filename}")
-    download_helper(psdc_url, download_path)
-
-
 def download_campd_facility(year: int):
     """Downloads the EPA's Clean Air Markets Program Data (CAMPD) facility attributes.
 
