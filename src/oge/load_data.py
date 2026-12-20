@@ -975,44 +975,74 @@ def load_raw_eia923_source_and_disposition(year: int) -> pd.DataFrame:
     """Loads the annual electricity sources and dispositions of nonutility plants from
     the raw EIA-923 (Schedules 6 and 7), which PUDL doesn't include.
 
+    Before 2008, the same data is in the raw EIA-906/920 files, as the "Nonutility
+    Source and Disposition" workbook, which has the same columns under slightly
+    different names.
+
     Args:
         year (int): a four-digit year.
 
     Returns:
-        pd.DataFrame: one row per plant, with the columns `report_date`,
-            `plant_id_eia`, `state`, `sector_id_eia`, `gross_generation_mwh`,
-            `incoming_electricity_mwh`, `station_use_mwh` and `direct_use_mwh`.
-            `direct_use_mwh` is all the electricity used by the plant's manufacturing
-            or service process, including purchased electricity.
+        pd.DataFrame: one row per plant (the 2006 workbook repeats some plants), with
+            the columns `report_date`, `plant_id_eia`, `state`, `sector_id_eia`,
+            `gross_generation_mwh`, `incoming_electricity_mwh`, `station_use_mwh`,
+            `direct_use_mwh`, `retail_sales_mwh`, `sales_for_resale_mwh`,
+            `tolling_agreements_mwh` and `outgoing_electricity_mwh`. `direct_use_mwh`
+            is all the electricity used by the plant's manufacturing or service
+            process, including purchased electricity. The workbooks don't report
+            `sector_id_eia` before 2007 or `tolling_agreements_mwh` before 2013, so
+            these are blank.
     """
-    directory = (
-        f"eia923/f923_{year}er"
-        if is_early_release_year(year)
-        else f"eia923/f923_{year}"
-    )
-    filepath = find_downloaded_file(
-        directory, f"EIA923_Schedules_6_7_NU_SourceNDisposition_{year}*.xlsx"
-    )
+    if year < 2008:
+        directory = f"eia923/f906920_{year}"
+    elif is_early_release_year(year):
+        directory = f"eia923/f923_{year}er"
+    else:
+        directory = f"eia923/f923_{year}"
+    filepath = find_downloaded_file(directory, "*Source*Disposition*.xls*")
 
     # the number of title rows above the column names can change between years
     title_rows = pd.read_excel(filepath, header=None, nrows=15)
-    header_row = title_rows.eq("Plant Code").any(axis=1).idxmax()
+    header_row = (
+        title_rows.apply(
+            lambda column: (
+                column.astype(str)
+                .str.replace(r"\s+", " ", regex=True)
+                .str.strip()
+                .str.upper()
+            )
+        )
+        .eq("PLANT CODE")
+        .any(axis=1)
+        .idxmax()
+    )
     source_and_disposition = pd.read_excel(filepath, header=header_row, na_values=".")
+    # the column names change case, and use spaces or underscores, between years
     source_and_disposition.columns = (
-        source_and_disposition.columns.str.replace("\n", " ")
-        .str.replace(r"\s+", " ", regex=True)
+        source_and_disposition.columns.str.replace(r"[\s_]+", " ", regex=True)
         .str.strip()
+        .str.upper()
     )
 
+    # names that changed between years map to the same column. Some years have two
+    # "PLANT CODE" columns with the same values, and pandas renames the second one
+    # "PLANT CODE.1", so only the first one is kept
     source_and_disposition = source_and_disposition.rename(
         columns={
-            "Plant Code": "plant_id_eia",
-            "Plant State": "state",
-            "Sector Code": "sector_id_eia",
-            "Gross Generation": "gross_generation_mwh",
-            "Incoming Electricity": "incoming_electricity_mwh",
-            "Station_Use": "station_use_mwh",
-            "Direct_Use": "direct_use_mwh",
+            "PLANT CODE": "plant_id_eia",
+            "PLANT STATE": "state",
+            "PPLANT STATE": "state",
+            "SECTOR CODE": "sector_id_eia",
+            "GROSS GENERATION": "gross_generation_mwh",
+            "INCOMING ELECTRICITY": "incoming_electricity_mwh",
+            "OTHER INCOMING ELECTRICITY": "incoming_electricity_mwh",
+            "STATION USE": "station_use_mwh",
+            "DIRECT USE": "direct_use_mwh",
+            "RETAIL SALES": "retail_sales_mwh",
+            "SALES FOR RESALE": "sales_for_resale_mwh",
+            "TOLLING AGREEMENTS": "tolling_agreements_mwh",
+            "OUTGOING ELECTRICITY": "outgoing_electricity_mwh",
+            "OTHER OUTGOING ELECTRICITY": "outgoing_electricity_mwh",
         }
     )
     # drop the notes below the table
@@ -1020,8 +1050,9 @@ def load_raw_eia923_source_and_disposition(year: int) -> pd.DataFrame:
         pd.to_numeric(source_and_disposition["plant_id_eia"], errors="coerce").notna()
     ]
     source_and_disposition["report_date"] = pd.Timestamp(year=year, month=1, day=1)
-    source_and_disposition = source_and_disposition[
-        [
+    # columns that a year's workbook doesn't have are left blank
+    source_and_disposition = source_and_disposition.reindex(
+        columns=[
             "report_date",
             "plant_id_eia",
             "state",
@@ -1030,8 +1061,12 @@ def load_raw_eia923_source_and_disposition(year: int) -> pd.DataFrame:
             "incoming_electricity_mwh",
             "station_use_mwh",
             "direct_use_mwh",
+            "retail_sales_mwh",
+            "sales_for_resale_mwh",
+            "tolling_agreements_mwh",
+            "outgoing_electricity_mwh",
         ]
-    ]
+    )
 
     return apply_dtypes(source_and_disposition)
 
