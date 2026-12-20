@@ -510,6 +510,7 @@ def test_annual_plant_data_has_capacity_and_nonbaseload_factors():
             "generator_operating_date": pd.to_datetime(["2000-01-01", "2000-01-01"]),
             "generator_retirement_date": pd.to_datetime([None, None]),
             "prime_mover_code": ["CT", "CT"],
+            "energy_source_code_1": ["NG", "NG"],
         }
     )
     eia923_allocated = pd.DataFrame(
@@ -660,6 +661,17 @@ def test_operating_capacity_counts_operating_and_generating_months():
                 [None, "2024-03-01", None, None, "2020-01-01", None, None, None, None]
             ),
             "prime_mover_code": ["CT", "ST", "CT", "PV", "ST", "BA", "PS", "CT", "BA"],
+            "energy_source_code_1": [
+                "NG",
+                "BIT",
+                "NG",
+                "SUN",
+                "BIT",
+                "MWH",
+                "WAT",
+                "NG",
+                "MWH",
+            ],
         }
     )
     eia923_allocated = pd.DataFrame(
@@ -743,6 +755,7 @@ def test_plant_factors_leave_out_storage():
             "generator_operating_date": pd.to_datetime(["2000-01-01"] * 3),
             "generator_retirement_date": pd.to_datetime([None] * 3),
             "prime_mover_code": ["GT", "BA", "BA"],
+            "energy_source_code_1": ["NG", "MWH", "MWH"],
         }
     )
     # no generator produced electricity outside its operating months
@@ -774,6 +787,65 @@ def test_plant_factors_leave_out_storage():
     # plants with only storage have no capacity factor or nonbaseload factor
     assert pd.isna(factors.loc[2, "capacity_factor"])
     assert pd.isna(factors.loc[2, "nonbaseload_factor"])
+
+
+def test_plant_factors_count_gas_fired_compressed_air() -> None:
+    """Gas-fired compressed air should contribute both generation and capacity.
+
+    A 100 MW turbine and a 20 MW gas-fired compressed air unit each run at half
+    capacity in their only operating month. Counting just the turbine's capacity
+    would give a capacity factor of 0.6. The battery and the compressed air unit
+    that only stores electricity should contribute neither generation nor capacity.
+    """
+    generators = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "generator_id": ["GT1", "CE1", "CE2", "BAT1"],
+            "prime_mover_code": ["GT", "CE", "CE", "BA"],
+            "energy_source_code_1": ["NG", "NG", "MWH", "MWH"],
+            "capacity_mw": [100.0, 20.0, 30.0, 50.0],
+            "operational_status": "existing",
+            "generator_operating_date": pd.Timestamp("2024-12-01"),
+            "generator_retirement_date": pd.NaT,
+        }
+    )
+    # Each generator is a separate subplant.
+    fuels = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "subplant_id": [1, 2, 3, 4],
+            "subplant_primary_fuel": generators["energy_source_code_1"],
+            "subplant_primary_prime_mover_code": generators["prime_mover_code"],
+        }
+    )
+    hours = 31 * 24
+    generation = pd.DataFrame(
+        {
+            "plant_id_eia": 1,
+            "generator_id": generators["generator_id"],
+            "subplant_id": fuels["subplant_id"],
+            "report_date": pd.Timestamp("2024-12-01"),
+            "net_generation_mwh": [50 * hours, 10 * hours, -300.0, -500.0],
+        }
+    )
+    plants = pd.DataFrame(
+        {
+            "plant_id_eia": [1],
+            "plant_name_eia": ["Mixed plant"],
+            "ba_code": ["BA1"],
+            "fuel_category": ["natural_gas"],
+            "plant_primary_fuel": ["NG"],
+            "capacity_mw": [200.0],
+        }
+    )
+    with patch.object(
+        output_data.load_data, "load_pudl_table", return_value=generators
+    ):
+        factors = output_data.calculate_plant_factors(
+            generation, plants, fuels, generation, 2024
+        )
+    assert factors.loc[0, "capacity_factor"] == pytest.approx(0.5)
+    assert factors.loc[0, "nonbaseload_factor"] == pytest.approx(0.5)
 
 
 def test_generated_emission_rates_follow_egrid():
