@@ -18,13 +18,13 @@ from oge.grid_gross_loss import EARLIEST_GRID_GROSS_LOSS_YEAR
 from oge.helpers import (
     assign_fleet_to_subplant_data,
     flag_missing_hg,
+    identify_energy_storage,
     remove_incomplete_hg,
 )
 from oge.logging_util import get_logger
 from oge.constants import (
     ConversionFactors,
     CLEAN_FUELS,
-    ENERGY_STORAGE_PRIME_MOVERS,
     RESIDUAL_MIX_FUEL_CATEGORIES,
     earliest_validated_year,
     earliest_hourly_data_year,
@@ -533,8 +533,7 @@ def calculate_plant_factors(
         pd.DataFrame: 'plant_id_eia', 'capacity_factor' and 'nonbaseload_factor' of
             each plant in `monthly_subplant_data`.
     """
-    # identify storage subplants, whose primary prime mover is a storage technology,
-    # in the same way as the subplant attributes
+    # identify storage in the same way as the subplant attributes
     subplant_fuel_categories = assign_fleet_to_subplant_data(
         monthly_subplant_data[["plant_id_eia", "subplant_id"]].drop_duplicates(),
         plant_attributes,
@@ -654,9 +653,8 @@ def calculate_operating_capacity_mwh(
     """Calculates each plant's generation at nameplate capacity in the months when each
     of its generators was operating, which is the denominator of its capacity factor.
 
-    Energy storage generators (prime movers in `ENERGY_STORAGE_PRIME_MOVERS`, including
-    pumped storage) are left out. A generator is counted as operating in a month if
-    either:
+    Storage generators are left out, except for compressed air units that burn
+    fuel (see `identify_energy_storage`). A generator counts as operating if either:
     - its EIA-860 dates cover the month: it is existing or retired, its operating date
       is blank or on or before the end of the month, and its retirement date is blank
       or on or after the start of the month. A generator that starts or retires
@@ -690,12 +688,14 @@ def calculate_operating_capacity_mwh(
             "generator_operating_date",
             "generator_retirement_date",
             "prime_mover_code",
+            "energy_source_code_1",
         ],
     )
-    # storage capacity isn't counted, since its net generation isn't either
-    generators = generators[
-        ~generators["prime_mover_code"].isin(ENERGY_STORAGE_PRIME_MOVERS)
-    ]
+    # apply the same storage rule to capacity as to net generation
+    is_storage = identify_energy_storage(
+        generators["prime_mover_code"], generators["energy_source_code_1"]
+    )
+    generators = generators[~is_storage]
     generator_months = generators.merge(
         pd.DataFrame(
             {"report_date": pd.date_range(f"{year}-01-01", periods=12, freq="MS")}

@@ -1684,12 +1684,8 @@ def assign_fuel_category_to_esc(
     # only be assigned if prime mover data is available
     if "fuel_category" in fuel_category_names:
         if pm_column in df.columns:
-            # storage that is supplemented with a combustion fuel (e.g. compressed air
-            # storage that burns natural gas) keeps the fuel category of its fuel
-            is_storage = df[pm_column].isin(ENERGY_STORAGE_PRIME_MOVERS) & ~(
-                df[pm_column].isin(["CE"]) & (df[esc_column] != "MWH")
-            )
-            df.loc[is_storage.fillna(False), "fuel_category"] = "storage"
+            is_storage = identify_energy_storage(df[pm_column], df[esc_column])
+            df.loc[is_storage, "fuel_category"] = "storage"
 
             id_cols = [
                 id
@@ -1766,6 +1762,27 @@ def assign_fuel_category_to_esc(
             ] = "wind_w_integrated_battery_storage"
 
     return df
+
+
+def identify_energy_storage(
+    prime_mover_code: pd.Series, energy_source_code: pd.Series
+) -> pd.Series:
+    """Identify storage for fuel categories and plant capacity factors.
+
+    Compressed air units that burn fuel keep the category of that fuel, so their
+    capacity must count alongside their generation. Only compressed air units
+    reporting MWH are classified as storage here.
+
+    Args:
+        prime_mover_code (pd.Series): EIA prime mover codes.
+        energy_source_code (pd.Series): corresponding primary energy source codes.
+
+    Returns:
+        pd.Series: boolean mask identifying storage resources.
+    """
+    storage_pm = prime_mover_code.isin(ENERGY_STORAGE_PRIME_MOVERS)
+    compressed_air = prime_mover_code.isin(["CE"])
+    return storage_pm & (~compressed_air | energy_source_code.isin(["MWH"]))
 
 
 def add_plant_entity(df: pd.DataFrame) -> pd.DataFrame:
