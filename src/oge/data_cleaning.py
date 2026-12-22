@@ -1306,6 +1306,11 @@ def remove_non_grid_connected_plants(df: pd.DataFrame, year: int) -> pd.DataFram
     """Removes any records from a dataframe associated with plants that are not
     connected to the electricity grid.
 
+    Plants are removed if they are in `plants_not_connected_to_grid.csv` for the data
+    year or have a plant_id_eia of 88XXXX. CEMS units are also removed if the EPA-EIA
+    crosswalk marks them "Manual CAMD Excluded", unless `epa_eia_crosswalk_manual.csv`
+    matches them to an EIA generator.
+
     Args:
         df (pd.DataFrame): any pandas dataframe containing the column 'plant_id_eia'
         year (int): The data year
@@ -1315,12 +1320,17 @@ def remove_non_grid_connected_plants(df: pd.DataFrame, year: int) -> pd.DataFram
     """
 
     # get the list of plant_id_eia from the static table
-    ngc_plants = list(
-        pd.read_csv(
-            reference_table_folder("plants_not_connected_to_grid.csv"),
-            dtype=get_dtypes(),
-        )["Plant ID"]
+    ngc_table = pd.read_csv(
+        reference_table_folder("plants_not_connected_to_grid.csv"),
+        dtype=get_dtypes(),
     )
+    # a plant is only removed in the years it was not grid connected. A blank start or
+    # end year means the exclusion has no bound in that direction (e.g. Frontera served
+    # Mexico from 2016 to 2023 and has been back on the ERCOT grid since)
+    in_excluded_years = (
+        ngc_table["Start Year"].isna() | (ngc_table["Start Year"] <= year)
+    ) & (ngc_table["End Year"].isna() | (ngc_table["End Year"] >= year))
+    ngc_plants = list(ngc_table.loc[in_excluded_years, "Plant ID"])
 
     num_plants = len(
         df[df["plant_id_eia"].isin(ngc_plants)]["plant_id_eia"].unique()
@@ -1333,7 +1343,8 @@ def remove_non_grid_connected_plants(df: pd.DataFrame, year: int) -> pd.DataFram
 
     df = df[~df["plant_id_eia"].isin(ngc_plants)]
 
-    # for CEMS data, remove any units marked as "Manual CAMD Excluded".
+    # for CEMS data, remove any units marked as "Manual CAMD Excluded", unless they are
+    # in our manual crosswalk.
     # Their documentation notes: "Any CAMD units in the manual match file that should be
     # excluded from the matching process, mostly due to the lack of a connection to the
     # electricity grid (e.g., industrial boilers), are added to the crosswalk with an
@@ -1345,6 +1356,27 @@ def remove_non_grid_connected_plants(df: pd.DataFrame, year: int) -> pd.DataFram
         epa_ngc = epa_crosswalk[
             epa_crosswalk["epa_match_type"] == "Manual CAMD Excluded"
         ].drop_duplicates()
+        # CAMD also uses this flag for units it could not match to EIA, some of which
+        # are grid connected (e.g. Okeechobee 60345, which began operating after the
+        # crosswalk was built). Keep the units that our manual crosswalk matches to an
+        # EIA generator
+        manual_matches = pd.read_csv(
+            reference_table_folder("epa_eia_crosswalk_manual.csv"),
+            dtype=get_dtypes(),
+            usecols=["plant_id_eia", "emissions_unit_id_epa"],
+        ).drop_duplicates()
+        manual_matches["emissions_unit_id_epa"] = manual_matches[
+            "emissions_unit_id_epa"
+        ].str.lstrip("0")
+        epa_ngc = epa_ngc.merge(
+            manual_matches,
+            how="left",
+            on=["plant_id_eia", "emissions_unit_id_epa"],
+            indicator="manual_match",
+            validate="m:1",
+        )
+        epa_ngc = epa_ngc[epa_ngc["manual_match"] == "left_only"]
+        epa_ngc = epa_ngc.drop(columns=["manual_match"])
         # merge into dataframe and exclude these plants
         df = df.merge(
             epa_ngc,

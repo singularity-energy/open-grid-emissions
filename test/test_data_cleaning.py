@@ -738,3 +738,75 @@ def test_remove_double_counted_data_for_plant_6559_corrected_upstream(
         )
     pd.testing.assert_frame_equal(corrected, plant_6559_allocated)
     assert "EIA may have corrected the data" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "year, frontera_kept",
+    [(2015, True), (2016, False), (2023, False), (2024, True)],
+)
+def test_remove_non_grid_connected_plants_uses_excluded_years(year, frontera_kept):
+    """A plant in `plants_not_connected_to_grid.csv` should only be removed in the
+    years the table lists for it.
+
+    Frontera (55098) sold its output into Mexico from 2016 to 2023 and is connected to
+    ERCOT before and after. Zuni (478) has no years listed, so it is removed in every
+    year, and plants with an 88XXXX id are always removed.
+    """
+    df = pd.DataFrame({"plant_id_eia": [55098, 478, 3, 880001]})
+
+    result = data_cleaning.remove_non_grid_connected_plants(df, year)
+
+    # Frontera is kept only outside 2016-2023
+    assert (55098 in result["plant_id_eia"].values) == frontera_kept
+    # a plant with no listed years is removed in every year
+    assert 478 not in result["plant_id_eia"].values
+    # an ordinary plant is kept
+    assert 3 in result["plant_id_eia"].values
+    # 88XXXX plants are removed
+    assert 880001 not in result["plant_id_eia"].values
+
+
+def test_remove_non_grid_connected_plants_keeps_manually_matched_units():
+    """CEMS units that the EPA-EIA crosswalk marks "Manual CAMD Excluded" should be
+    removed, unless `epa_eia_crosswalk_manual.csv` matches them to an EIA generator.
+
+    CAMD also uses the flag for grid-connected units it did not match, such as
+    Okeechobee (60345) unit OCEC1A, which the manual crosswalk matches to generator 1A.
+    Plant 99999 is a made-up plant with one excluded unit and one matched unit.
+    """
+    epa_crosswalk = pd.DataFrame(
+        {
+            "plant_id_epa": [60345, 99999, 99999],
+            "plant_id_eia": [60345, 99999, 99999],
+            "emissions_unit_id_epa": ["OCEC1A", "1", "2"],
+            "epa_match_type": [
+                "Manual CAMD Excluded",
+                "Manual CAMD Excluded",
+                "3_1_Generator (generators) match on plant and gen IDs",
+            ],
+        }
+    )
+    cems = pd.DataFrame(
+        {
+            "plant_id_eia": [60345, 99999, 99999],
+            "emissions_unit_id_epa": ["OCEC1A", "1", "2"],
+            "fuel_consumed_mmbtu": [100.0, 50.0, 25.0],
+        }
+    )
+
+    with patch.object(
+        data_cleaning.load_data,
+        "load_epa_eia_crosswalk_from_raw",
+        return_value=epa_crosswalk,
+    ):
+        result = data_cleaning.remove_non_grid_connected_plants(cems, 2025)
+
+    kept_units = set(zip(result["plant_id_eia"], result["emissions_unit_id_epa"]))
+    # the excluded unit that the manual crosswalk matches is kept
+    assert (60345, "OCEC1A") in kept_units
+    # the excluded unit with no manual match is removed
+    assert (99999, "1") not in kept_units
+    # a unit that CAMD matched is kept
+    assert (99999, "2") in kept_units
+    # no helper columns are left behind
+    assert list(result.columns) == list(cems.columns)
