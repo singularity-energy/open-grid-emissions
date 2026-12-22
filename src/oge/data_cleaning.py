@@ -735,7 +735,7 @@ def calculate_aggregated_primary_fuel(
     # type as the majority of its generators.
     primary_fuel_from_mode = (
         gen_primary_fuel.groupby(agg_keys, dropna=False)["energy_source_code"]
-        .agg(lambda x: pd.Series.mode(x)[0])
+        .agg(_select_fuel_from_mode)
         .to_frame()
         .reset_index()
         .rename(columns={"energy_source_code": f"{agg_level}_primary_fuel_from_mode"})
@@ -883,6 +883,20 @@ def calculate_aggregated_primary_fuel(
         )
 
     return agg_primary_fuel
+
+
+def _select_fuel_from_mode(fuels: pd.Series) -> str | None:
+    """Select the most common generator fuel, ranking MWH last among ties.
+
+    Args:
+        fuels (pd.Series): primary fuel codes for a plant or subplant.
+
+    Returns:
+        str | None: the first tied code alphabetically after placing MWH last,
+            or None if there are no reported codes.
+    """
+    # A battery should not win a tie with a solar generator on spelling alone.
+    return min(fuels.mode(), key=lambda code: (code == "MWH", code), default=None)
 
 
 def calculate_capacity_based_primary_attribute(
