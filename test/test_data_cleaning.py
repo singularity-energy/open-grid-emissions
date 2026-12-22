@@ -738,3 +738,59 @@ def test_remove_double_counted_data_for_plant_6559_corrected_upstream(
         )
     pd.testing.assert_frame_equal(corrected, plant_6559_allocated)
     assert "EIA may have corrected the data" in caplog.text
+
+
+def test_calculate_aggregated_primary_fuel_solar_storage_tie() -> None:
+    """Solar should win a generator-count tie with storage at an idle plant.
+
+    Equal capacity and no generation or fuel use leave only the mode to decide.
+    Sorting the tied codes alphabetically used to select the battery (#509).
+    """
+    generators = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1],
+            "generator_id": ["B", "S"],
+            "energy_source_code": pd.Series(["MWH", "SUN"], dtype="string"),
+        }
+    )
+    allocated = generators.assign(
+        fuel_consumed_for_electricity_mmbtu=0.0, net_generation_mwh=0.0
+    )
+    capacity = generators[["plant_id_eia", "generator_id"]].assign(
+        report_date=pd.Timestamp("2025-01-01"),
+        capacity_mw=10.0,
+        energy_source_code_1=["MWH", "SUN"],
+        prime_mover_code=["BA", "PV"],
+    )
+
+    with patch.object(
+        data_cleaning.load_data, "load_pudl_table", return_value=capacity
+    ):
+        result = data_cleaning.calculate_aggregated_primary_fuel(
+            allocated, generators, "plant", 2025
+        )
+
+    assert result["plant_primary_fuel_from_capacity_mw"].isna().all()
+    assert result["plant_primary_fuel_from_mode"].item() == "SUN"
+    assert result["plant_primary_fuel"].item() == "SUN"
+    assert result["plant_primary_prime_mover_code"].item() == "PV"
+
+
+@pytest.mark.parametrize(
+    ("fuels", "expected"),
+    [
+        (["MWH"], "MWH"),
+        (["MWH", "SUN", "MWH"], "MWH"),
+        (["WND", "MWH", "SUN"], "SUN"),
+        (["WND", "NG"], "NG"),
+        (["SUN", None, "MWH"], "SUN"),
+        ([None], None),
+    ],
+)
+def test_select_fuel_from_mode(fuels: list[str | None], expected: str | None) -> None:
+    """MWH should rank last only when tied for the most generators.
+
+    Other ties should retain alphabetical order. Missing codes carry no vote.
+    """
+    codes = pd.Series(fuels, dtype="string")
+    assert data_cleaning._select_fuel_from_mode(codes) == expected
