@@ -1,0 +1,49 @@
+# When a release is published, build a PDF of the docs and attach it to the release,
+# so each release keeps a frozen copy of its documentation.
+# To add the PDF to an existing release, run this workflow by hand from the Actions tab
+# with the release's tag. This only works for releases made after the docs moved to
+# MyST, since earlier releases have no docs/myst.yml.
+name: Attach docs PDF to release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the release to attach the PDF to (e.g. v0.6.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  pdf:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Build the docs as they were at the release, not as they are now
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Install MyST
+        run: npm install -g mystmd
+      # The PDF template's table package is sensitive to the Typst version, so pin the
+      # version the PDF was last checked with.
+      - uses: typst-community/setup-typst@v5
+        with:
+          typst-version: 0.15.1
+      - name: Build PDF
+        working-directory: docs
+        run: myst build --pdf
+      - name: Attach the PDF to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pdf="open-grid-emissions-docs-${TAG}.pdf"
+          mv docs/exports/open-grid-emissions-docs.pdf "$pdf"
+          gh release upload "$TAG" "$pdf" --clobber

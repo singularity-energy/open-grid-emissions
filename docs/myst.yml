@@ -3,8 +3,8 @@
 version: 1
 project:
   title: Open Grid Emissions
-  # TODO: placeholder. Decide the author with Cornerstone before the docs go live; it
-  # appears on every page and on the PDF's title page.
+  # TODO (before the docs go live): placeholder author. Agree the author with
+  # Cornerstone; it appears on every page and on the PDF's title page.
   authors:
     - name: Open Grid Emissions
   github: https://github.com/singularity-energy/open-grid-emissions
@@ -90,5 +90,8 @@ project:
         - file: Data Validation/Known Issues.md
 site:
   template: book-theme
+  # TODO (before the docs go live): add the logo, favicon and footer agreed with
+  # Cornerstone (eeio-docs sets logo, logo_dark, favicon and a footer part here).
+  # Until then the site shows MyST's default logo.
   options:
     folders: true

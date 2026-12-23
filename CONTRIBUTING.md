@@ -50,7 +50,7 @@ uvx --from mystmd myst build --check-links --strict   # the link check CI runs
 uvx --from mystmd myst build --pdf                    # PDF in docs/exports/ (needs the Typst compiler)
 ```
 
-The first run offers to install a private copy of Node.js, which MyST needs.
+The first run offers to install a private copy of Node.js, which MyST needs. Merges to `main` publish the docs to https://docs.cornerstonedata.org/oge/ (`.github/workflows/docs-deploy.yml`), and each published GitHub release gets a PDF of the docs attached (`.github/workflows/docs-release-pdf.yml`).
 
 ## Architecture
 

@@ -1,0 +1,53 @@
+# On every push to main, build the MyST docs for docs.cornerstonedata.org/oge/ and
+# publish them into the oge/ folder of Cornerstone's docs hub repo, which GitHub Pages
+# serves.
+#
+# TODO (before the docs go live): do this one-time setup before the first push to main
+# that includes this workflow, or that deploy fails:
+#   1. Create a deploy key pair. Add the public key to
+#      cornerstone-data/cornerstone-data.github.io (Settings → Deploy keys, with write
+#      access) and the private key to this repo as the secret HUB_DEPLOY_KEY.
+#   2. Cornerstone adds a card linking to oge/ on the hub's landing page (index.html).
+name: Deploy docs to the Cornerstone docs hub
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/docs-deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: docs-deploy
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: /oge
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Install MyST
+        run: npm install -g mystmd
+      - name: Build HTML
+        run: myst build --html --strict
+      - name: Publish to the hub's oge/ folder
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          deploy_key: ${{ secrets.HUB_DEPLOY_KEY }}
+          external_repository: cornerstone-data/cornerstone-data.github.io
+          publish_branch: main
+          publish_dir: ./docs/_build/html
+          destination_dir: oge
+          commit_message: "Deploy Open Grid Emissions docs"
