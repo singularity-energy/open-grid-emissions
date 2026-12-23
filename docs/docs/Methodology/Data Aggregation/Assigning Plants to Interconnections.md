@@ -23,6 +23,7 @@ A plant's NERC region is only used to assign its interconnection when its BA doe
 
 Canadian BAs are also mapped to their interconnection, including Hydro-Québec, which is its own interconnection (`quebec`), although no U.S. plants are in a Canadian BA. The BAs of Mexico and of Newfoundland and Labrador span more than one grid, so they don't have an interconnection.
 
+(hawaii-interconnections)=
 ### Hawaii
 
 The Hawaiian islands' grids are not connected to each other, so the grid of each of the four main islands is its own interconnection, named after the island: `oahu`, `maui`, `hawaii_island`, and `kauai`. Since EIA only reports one BA in Hawaii, OGE assigns each Hawaii plant to a BA for its island's grid, and the interconnection follows from the BA (see [Hawaii](Aggregating%20Data%20to%20Balancing%20Authority.md#hawaii) in the BA documentation). Molokai and Lanai each have their own small grid, similar in size to Alaska's small isolated grids, so, like those, their plants are not assigned an interconnection.

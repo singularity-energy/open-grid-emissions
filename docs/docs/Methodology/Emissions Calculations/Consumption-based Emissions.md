@@ -5,10 +5,11 @@ label: consumed_emissions
 
 We use a multi-region input-output (MRIO) model to calculate consumption-based emissions for every balancing authority (BA). At each hour, the MRIO model solves a linear system setting generated emissions equal to the sum of consumed emissions and interchanged emissions across all regions. Generated emissions are given by our Open Grid Emissions dataset, and electricity interchange is given by EIA-930 data. From [de Chalendar et al. (2019)](https://www.pnas.org/doi/full/10.1073/pnas.1912950116), the linear system is:
 
-_x<sub>i</sub>_(_p<sub>i</sub>_+_U<sub>i</sub>_) - <span>&Sigma;</span><sub>j</sub>(_x<sub>j</sub>_ _u<sub>ij</sub>_) = _f<sub>i</sub>_
+$$
+x_i (p_i + U_i) - \sum_j (x_j u_{ij}) = f_i
+$$
 
-
-Where _i_ is a region, _x<sub>i</sub>_ is the consumed emission intensity in region _i_, _p<sub>i</sub>_ is the electricity produced in region _i_, _u<sub>ij</sub>_ is the electricity imported into region _i_ from region _j_, _U<sub>i</sub>_ = <span>&Sigma;</span><sub>j</sub> _u<sub>ij</sub>_ is the total import into region _i_, and _f<sub>i</sub>_ is the total pollutant produced in region _i_.
+Where $i$ is a region, $x_i$ is the consumed emission intensity in region $i$, $p_i$ is the electricity produced in region $i$, $u_{ij}$ is the electricity imported into region $i$ from region $j$, $U_i = \sum_j u_{ij}$ is the total import into region $i$, and $f_i$ is the total pollutant produced in region $i$.
 
 In practice, consumed emissions are generally dirtier than generated emissions in regions which generate clean energy but also import energy from their neighbors (for example, the California ISO, CISO). This is reversed in regions which generate dirty or average energy but import clean energy, for example, the New England ISO (ISNE), which imports hydropower from Quebec.
 

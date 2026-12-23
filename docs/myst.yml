@@ -3,6 +3,10 @@
 version: 1
 project:
   title: Open Grid Emissions
+  # TODO: placeholder. Decide the author with Cornerstone before the docs go live; it
+  # appears on every page and on the PDF's title page.
+  authors:
+    - name: Open Grid Emissions
   github: https://github.com/singularity-energy/open-grid-emissions
   # These hosts block automated link checkers, so their links can't be verified in
   # CI. Check them by hand when editing.
@@ -25,6 +29,13 @@ project:
       severity: warn
   exclude:
     - _build/**
+  # A PDF of the whole site, published with each release as its frozen documentation.
+  # Build it with `myst build --pdf` (needs the Typst compiler installed).
+  exports:
+    - id: docs-pdf
+      format: typst
+      template: plain_typst_book
+      output: exports/open-grid-emissions-docs.pdf
   # The order matches the Stoplight sidebar, plus three pages Stoplight left out of
   # its sidebar (Energy Storage, Hg Emissions, Grid Gross Loss). MyST needs a page,
   # not a group, first, so About the Initiative is the landing page.

@@ -25,3 +25,4 @@ notebooks/*/.ipynb_checkpoints
 
 # MyST docs build output
 docs/_build/
+docs/exports/
