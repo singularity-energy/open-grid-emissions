@@ -40,6 +40,18 @@ python data_pipeline.py --year 2024 [--skip_outputs]
 
 Set `PUDL_DATA_STORE=s3` (or `2`; case-insensitive) to load PUDL tables from S3 in memory instead of downloading locally (`local`/`1`/unset = local disk). `--skip_outputs` skips writing CSVs for faster iteration.
 
+### Docs (CI runs the build and link check via `.github/workflows/docs.yml`)
+
+```bash
+cd docs
+uvx --from mystmd myst start                          # live preview at http://localhost:3000
+uvx --from mystmd myst build --html --strict          # the build CI runs
+uvx --from mystmd myst build --check-links --strict   # the link check CI runs
+uvx --from mystmd myst build --pdf                    # PDF in docs/exports/ (needs the Typst compiler)
+```
+
+The first run offers to install a private copy of Node.js, which MyST needs. Merges to `main` publish the docs to https://docs.cornerstonedata.org/oge/ (`.github/workflows/docs-deploy.yml`), and each published GitHub release gets a PDF of the docs attached (`.github/workflows/docs-release-pdf.yml`).
+
 ## Architecture
 
 
@@ -162,9 +174,9 @@ New pipeline code should be checked against these dimensions — each maps to co
 
 ## Documentation
 
-`docs/docs/` contains the published methodology documentation (https://docs.singularity.energy/docs/open-grid-emissions), written in the same level of narrative detail as this file's "Recurring pattern: fallback method hierarchies" note above — e.g. `Methodology/Converting Gross to Net Generation.md` walks through the exact same numbered fallback hierarchy implemented in `gross_to_net_generation.convert_gross_to_net_generation`, including *why* each method exists and its tradeoffs, not just that it exists.
+`docs/` contains the published methodology documentation, built with [MyST](https://mystmd.org) and published on Cornerstone's documentation site (https://docs.cornerstonedata.org), written in the same level of narrative detail as this file's "Recurring pattern: fallback method hierarchies" note above — e.g. `Methodology/Converting Gross to Net Generation.md` walks through the exact same numbered fallback hierarchy implemented in `gross_to_net_generation.convert_gross_to_net_generation`, including *why* each method exists and its tradeoffs, not just that it exists.
 
-**Whenever a code change alters a methodology already documented at this level of detail** — adding/removing/reordering a fallback tier, changing a calculation approach, switching which data source or column feeds a calculation, changing a filtering/validation threshold that's called out by name in the docs, etc. — update the corresponding file(s) under `docs/docs/` as part of the same change, not as a separate follow-up. The directory layout mirrors the pipeline stages, so the right file is usually easy to locate:
+**Whenever a code change alters a methodology already documented at this level of detail** — adding/removing/reordering a fallback tier, changing a calculation approach, switching which data source or column feeds a calculation, changing a filtering/validation threshold that's called out by name in the docs, etc. — update the corresponding file(s) under `docs/` as part of the same change, not as a separate follow-up. The directory layout mirrors the pipeline stages, so the right file is usually easy to locate:
 - `Methodology/Data Cleaning/` — EIA-923/EIA-930/CEMS cleaning steps
 - `Methodology/Data Aggregation/` — subplant aggregation, primary fuel assignment, BA aggregation
 - `Methodology/Converting Gross to Net Generation.md` — gross-to-net conversion hierarchy
@@ -175,7 +187,13 @@ New pipeline code should be checked against these dimensions — each maps to co
 
 If a change doesn't have an obvious matching doc file, say so and ask rather than silently skipping the update — it may mean a new doc file is needed, or that the change isn't actually methodological (e.g. a refactor with no behavior change, which doesn't need a doc update).
 
+When editing the docs, follow MyST's conventions (see the [MyST guide](https://mystmd.org/guide)) and run the strict build (see Commands above) before opening a PR:
+- **Every page must be listed in the `toc` of `docs/myst.yml`**: MyST only builds pages that are listed there, and the order there is the sidebar order. A new page also needs `title` and `label` frontmatter (plus `short_title` when the sidebar label should differ from the title); sidebar labels are title case.
+- **Give a section an explicit target** (a `(label)=` line right above its heading) when another page links to it, rather than relying on the anchor MyST generates from the heading text, which changes when the heading is reworded.
+- **Write math as MyST math** (`$...$` inline, `$$...$$` for display), not HTML subscripts, and callouts as directives such as `:::{note}`. Both render on the website and in the PDF.
+- **Images go in `docs/assets/images/`**, never linked from an outside host.
+
 ## Contribution workflow
 
-`main` is protected by convention, not just tooling — work happens on a descriptively-named feature branch and lands via PR, never a direct commit to `main`. The PR template (`.github/pull_request_template.md`) asks for purpose, what the code does, how it was tested, where to look, and a checklist that echoes conventions already noted above: update `docs/docs/` for methodology changes, clear notebook outputs, add docstrings/type hints to new functions.
+`main` is protected by convention, not just tooling — work happens on a descriptively-named feature branch and lands via PR, never a direct commit to `main`. The PR template (`.github/pull_request_template.md`) asks for purpose, what the code does, how it was tested, where to look, and a checklist that echoes conventions already noted above: update `docs/` for methodology changes, clear notebook outputs, add docstrings/type hints to new functions.
 

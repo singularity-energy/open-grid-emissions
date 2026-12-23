@@ -1,0 +1,99 @@
+# MyST site configuration for the Open Grid Emissions documentation.
+# See https://mystmd.org/guide/frontmatter
+version: 1
+project:
+  title: Open Grid Emissions
+  # TODO (before the docs go live): placeholder author. Agree the author with
+  # Cornerstone; it appears on every page and on the PDF's title page.
+  authors:
+    - name: Open Grid Emissions
+  github: https://github.com/singularity-energy/open-grid-emissions
+  # These hosts block automated link checkers, so their links can't be verified in
+  # CI. Check them by hand when editing.
+  error_rules:
+    - rule: link-resolves
+      severity: ignore
+      keys:
+        - "https://www.eia.gov/**"
+        - "https://pubs.aeaweb.org/**"
+        - "http://www.sciencedirect.com/**"
+        - "https://www.sciencedirect.com/**"
+        - "https://onlinelibrary.wiley.com/**"
+        - "https://www.pnas.org/**"
+        # Read the Docs answers some requests from GitHub's runners with 403
+        - "https://catalystcoop-pudl.readthedocs.io/**"
+        # DOI links that redirect to PNAS
+        - "https://doi.org/10.1073/**"
+    # MyST fetches citation data for DOI links from doi.org, which sometimes fails to
+    # answer. Without the data, the citation is shown as a plain DOI link, so warn
+    # rather than fail the build.
+    - rule: doi-link-valid
+      severity: warn
+  exclude:
+    - _build/**
+  # A PDF of the whole site, published with each release as its frozen documentation.
+  # Build it with `myst build --pdf` (needs the Typst compiler installed).
+  exports:
+    - id: docs-pdf
+      format: typst
+      template: plain_typst_book
+      output: exports/open-grid-emissions-docs.pdf
+  # The order matches the Stoplight sidebar, plus three pages Stoplight left out of
+  # its sidebar (Energy Storage, Hg Emissions, Grid Gross Loss). MyST needs a page,
+  # not a group, first, so About the Initiative is the landing page.
+  toc:
+    - file: Overview/About the Initiative.md
+    - title: Overview
+      children:
+        - file: Overview/Using the Data.md
+        - file: Overview/Input Data Sources.md
+        - file: Overview/Comparison to eGRID.md
+        - file: Overview/Contributing to the Code Repository.md
+    - title: Methodology
+      children:
+        - file: Methodology/Method_overview.md
+        - title: Data Cleaning
+          children:
+            - file: Methodology/Data Cleaning/CEMS Data.md
+            - file: Methodology/Data Cleaning/EIA-923 Data.md
+            - file: Methodology/Data Cleaning/EIA-930 Data.md
+            - file: Methodology/Data Cleaning/Physics-based Reconciliation.md
+        - title: Emissions Calculations
+          children:
+            - file: Methodology/Emissions Calculations/Overview.md
+            - file: Methodology/Emissions Calculations/Assigning Energy Source Codes.md
+            - file: Methodology/Emissions Calculations/GHG Emissions.md
+            - file: Methodology/Emissions Calculations/NOx Emissions.md
+            - file: Methodology/Emissions Calculations/SO2 Emissions.md
+            - file: Methodology/Emissions Calculations/Hg Emissions.md
+            - file: Methodology/Emissions Calculations/Adjusting Emissions for CHP.md
+            - file: Methodology/Emissions Calculations/Adjusting Emissions for Biomass.md
+            - file: Methodology/Emissions Calculations/Consumption-based Emissions.md
+            - file: Methodology/Emissions Calculations/Fossil-only Residual Mix.md
+            - file: Methodology/Emissions Calculations/Nonbaseload Emission Rates.md
+        - file: Methodology/Converting Gross to Net Generation.md
+        - title: Data Aggregation
+          children:
+            - file: Methodology/Data Aggregation/Subplant Aggregation.md
+            - file: Methodology/Data Aggregation/Plant Primary Fuel.md
+            - file: Methodology/Data Aggregation/Energy Storage.md
+            - file: Methodology/Data Aggregation/Aggregating Data to Balancing Authority.md
+            - file: Methodology/Data Aggregation/Assigning Plants to Interconnections.md
+        - title: Assigning Hourly Profiles to Monthly Data
+          children:
+            - file: Methodology/Assigning Hourly Profiles to Monthly Data/Summary.md
+            - file: Methodology/Assigning Hourly Profiles to Monthly Data/Scaling Partial CEMS Subplant Data.md
+            - file: Methodology/Assigning Hourly Profiles to Monthly Data/Shaping Partial CEMS Plant Data.md
+            - file: Methodology/Assigning Hourly Profiles to Monthly Data/Shaping Using Fleet-Specific Profiles.md
+        - file: Methodology/Grid Gross Loss.md
+    - title: Data Validation
+      children:
+        - file: Data Validation/Data Quality Metrics.md
+        - file: Data Validation/Known Issues.md
+site:
+  template: book-theme
+  # TODO (before the docs go live): add the logo, favicon and footer agreed with
+  # Cornerstone (eeio-docs sets logo, logo_dark, favicon and a footer part here).
+  # Until then the site shows MyST's default logo.
+  options:
+    folders: true
