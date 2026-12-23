@@ -1,0 +1,83 @@
+# MyST site configuration for the Open Grid Emissions documentation.
+# See https://mystmd.org/guide/frontmatter
+version: 1
+project:
+  title: Open Grid Emissions
+  github: https://github.com/singularity-energy/open-grid-emissions
+  # These hosts block automated link checkers, so their links can't be verified in
+  # CI. Check them by hand when editing.
+  error_rules:
+    - rule: link-resolves
+      severity: ignore
+      keys:
+        - "https://www.eia.gov/**"
+        - "https://pubs.aeaweb.org/**"
+        - "http://www.sciencedirect.com/**"
+        - "https://www.sciencedirect.com/**"
+        - "https://onlinelibrary.wiley.com/**"
+        - "https://www.pnas.org/**"
+        # DOI links that redirect to PNAS
+        - "https://doi.org/10.1073/**"
+    # MyST fetches citation data for DOI links from doi.org, which sometimes fails to
+    # answer. Without the data, the citation is shown as a plain DOI link, so warn
+    # rather than fail the build.
+    - rule: doi-link-valid
+      severity: warn
+  exclude:
+    - _build/**
+  # The order matches the Stoplight sidebar, plus three pages Stoplight left out of
+  # its sidebar (Energy Storage, Hg Emissions, Grid Gross Loss). MyST needs a page,
+  # not a group, first, so About the Initiative is the landing page.
+  toc:
+    - file: docs/Overview/About the Initiative.md
+    - title: Overview
+      children:
+        - file: docs/Overview/Using the Data.md
+        - file: docs/Overview/Input Data Sources.md
+        - file: docs/Overview/Comparison to eGRID.md
+        - file: docs/Overview/Contributing to the Code Repository.md
+    - title: Methodology
+      children:
+        - file: docs/Methodology/Method_overview.md
+        - title: Data Cleaning
+          children:
+            - file: docs/Methodology/Data Cleaning/CEMS Data.md
+            - file: docs/Methodology/Data Cleaning/EIA-923 Data.md
+            - file: docs/Methodology/Data Cleaning/EIA-930 Data.md
+            - file: docs/Methodology/Data Cleaning/Physics-based Reconciliation.md
+        - title: Emissions Calculations
+          children:
+            - file: docs/Methodology/Emissions Calculations/Overview.md
+            - file: docs/Methodology/Emissions Calculations/Assigning Energy Source Codes.md
+            - file: docs/Methodology/Emissions Calculations/GHG Emissions.md
+            - file: docs/Methodology/Emissions Calculations/NOx Emissions.md
+            - file: docs/Methodology/Emissions Calculations/SO2 Emissions.md
+            - file: docs/Methodology/Emissions Calculations/Hg Emissions.md
+            - file: docs/Methodology/Emissions Calculations/Adjusting Emissions for CHP.md
+            - file: docs/Methodology/Emissions Calculations/Adjusting Emissions for Biomass.md
+            - file: docs/Methodology/Emissions Calculations/Consumption-based Emissions.md
+            - file: docs/Methodology/Emissions Calculations/Fossil-only Residual Mix.md
+            - file: docs/Methodology/Emissions Calculations/Nonbaseload Emission Rates.md
+        - file: docs/Methodology/Converting Gross to Net Generation.md
+        - title: Data Aggregation
+          children:
+            - file: docs/Methodology/Data Aggregation/Subplant Aggregation.md
+            - file: docs/Methodology/Data Aggregation/Plant Primary Fuel.md
+            - file: docs/Methodology/Data Aggregation/Energy Storage.md
+            - file: docs/Methodology/Data Aggregation/Aggregating Data to Balancing Authority.md
+            - file: docs/Methodology/Data Aggregation/Assigning Plants to Interconnections.md
+        - title: Assigning Hourly Profiles to Monthly Data
+          children:
+            - file: docs/Methodology/Assigning Hourly Profiles to Monthly Data/Summary.md
+            - file: docs/Methodology/Assigning Hourly Profiles to Monthly Data/Scaling Partial CEMS Subplant Data.md
+            - file: docs/Methodology/Assigning Hourly Profiles to Monthly Data/Shaping Partial CEMS Plant Data.md
+            - file: docs/Methodology/Assigning Hourly Profiles to Monthly Data/Shaping Using Fleet-Specific Profiles.md
+        - file: docs/Methodology/Grid Gross Loss.md
+    - title: Data Validation
+      children:
+        - file: docs/Data Validation/Data Quality Metrics.md
+        - file: docs/Data Validation/Known Issues.md
+site:
+  template: book-theme
+  options:
+    folders: true
