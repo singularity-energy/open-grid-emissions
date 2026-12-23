@@ -56,7 +56,7 @@ Our carbon accounting data does not include balancing authorities in Hawaii and 
 
 ## Uses and Users
 
-![use_cases.png](https://stoplight.io/api/v1/projects/cHJqOjE1MzAxNA/images/Ax2MofwLkJE)
+![use_cases.png](../../assets/images/use_cases.png)
 
 
 ## Data Dictionary

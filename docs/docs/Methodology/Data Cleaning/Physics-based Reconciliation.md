@@ -49,7 +49,7 @@ The second step drops anomalous values and fills gaps in each time series.
 
 The original gridemissions package used a mean and standard deviation filter, dropping values more than 4 standard deviations from the mean over a 10-day window. We found that this missed some large spikes, including in BANC in August 2020, because the spikes inflated the standard deviation of the window (see the figure below). We switched to a median and percentile filter based on [Ruggles et al. (2020)](https://doi.org/10.1038/s41597-020-0483-x), and adjusted its parameters until it filtered the BANC spikes without excluding normal data, even in small BAs where fossil fuel generation can be highly variable.
 
-![spikes in hydro time series](https://stoplight.io/api/v1/projects/cHJqOjE1MzAxNA/images/84uL15gr69I)
+![spikes in hydro time series](../../../assets/images/banc_hydro_spikes.png)
 
 **Filling gaps.** Electricity data have strong daily patterns, so each missing value is first filled with the average of the same hour on the previous and next days. This is repeated up to four times, one day at a time, which gives smoother transitions across gaps of several days, and then without a limit. Series with no data at all are set to zero. Any remaining gaps are filled by linear interpolation for gaps of up to 3 hours, and with the rolling median otherwise.
 
