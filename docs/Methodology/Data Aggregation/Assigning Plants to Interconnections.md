@@ -28,7 +28,7 @@ Canadian BAs are also mapped to their interconnection, including Hydro-Québec, 
 
 The Hawaiian islands' grids are not connected to each other, so the grid of each of the four main islands is its own interconnection, named after the island: `oahu`, `maui`, `hawaii_island`, and `kauai`. Since EIA only reports one BA in Hawaii, OGE assigns each Hawaii plant to a BA for its island's grid, and the interconnection follows from the BA (see [Hawaii](Aggregating%20Data%20to%20Balancing%20Authority.md#hawaii) in the BA documentation). Molokai and Lanai each have their own small grid, similar in size to Alaska's small isolated grids, so, like those, their plants are not assigned an interconnection.
 
-![Map of the Hawaii interconnections: Kauai, Oahu, Maui, and Hawaii Island each shaded as its own interconnection, and Molokai, Lanai, Niihau, and Kahoolawe without one](../../../assets/images/hawaii_interconnections.png)
+![Map of the Hawaii interconnections: Kauai, Oahu, Maui, and Hawaii Island each shaded as its own interconnection, and Molokai, Lanai, Niihau, and Kahoolawe without one](../../assets/images/hawaii_interconnections.png)
 
 ### Alaska
 
@@ -42,7 +42,7 @@ Plants on Alaska's other isolated grids, such as those of Kodiak, Sitka, Bethel,
 
 The map below shows the approximate area of each of these grids. Each area is made up of the service territories of the grid's utilities, from the Electric Retail Service Territories dataset of the [Homeland Infrastructure Foundation-Level Data (HIFLD)](https://gii.dhs.gov/HIFLD) (2021), joined along the grid's main transmission lines. Some service territories cover a whole borough, so the areas include unpopulated land, such as the west side of Cook Inlet and the Juneau Icefield.
 
-![Map of the Alaska interconnections: the Alaska Railbelt from the Kenai Peninsula through Anchorage to Fairbanks, and, in Southeast Alaska, Alaska Juneau and the Southeast Alaska Power Agency's grid from Petersburg and Wrangell to Ketchikan](../../../assets/images/alaska_interconnections.png)
+![Map of the Alaska interconnections: the Alaska Railbelt from the Kenai Peninsula through Anchorage to Fairbanks, and, in Southeast Alaska, Alaska Juneau and the Southeast Alaska Power Agency's grid from Petersburg and Wrangell to Ketchikan](../../assets/images/alaska_interconnections.png)
 
 EIA only reports BAs for two Railbelt utilities, Chugach Electric (`CEA`) and, until it was acquired by Chugach in 2020, Anchorage Municipal Light and Power (`AMPL`), so plants in these BAs are assigned to the Railbelt from their BA. Most Alaska plants have no BA, and OGE assigns them the catch-all `AKMS` code, which spans every Alaska grid. So instead, these plants are assigned the grid of the utility that owns the transmission or distribution system they connect to, as reported in EIA-860, or of the plant's operator if the transmission owner isn't a known Alaska utility. The utilities of the Railbelt, Southeast Alaska Power Agency, and Juneau grids are listed in [this table](https://github.com/singularity-energy/open-grid-emissions/blob/main/src/oge/reference_tables/utility_interconnection.csv), and plants of any other utility are left without an interconnection. As with BA codes, missing utilities are filled from the plant's other EIA-860 records (EIA-860 didn't report transmission owners before 2007), and the utilities are taken from the plant's most recent record up to the data year.
 

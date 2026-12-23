@@ -174,9 +174,9 @@ New pipeline code should be checked against these dimensions — each maps to co
 
 ## Documentation
 
-`docs/docs/` contains the published methodology documentation, built with [MyST](https://mystmd.org) and published on Cornerstone's documentation site (https://docs.cornerstonedata.org), written in the same level of narrative detail as this file's "Recurring pattern: fallback method hierarchies" note above — e.g. `Methodology/Converting Gross to Net Generation.md` walks through the exact same numbered fallback hierarchy implemented in `gross_to_net_generation.convert_gross_to_net_generation`, including *why* each method exists and its tradeoffs, not just that it exists.
+`docs/` contains the published methodology documentation, built with [MyST](https://mystmd.org) and published on Cornerstone's documentation site (https://docs.cornerstonedata.org), written in the same level of narrative detail as this file's "Recurring pattern: fallback method hierarchies" note above — e.g. `Methodology/Converting Gross to Net Generation.md` walks through the exact same numbered fallback hierarchy implemented in `gross_to_net_generation.convert_gross_to_net_generation`, including *why* each method exists and its tradeoffs, not just that it exists.
 
-**Whenever a code change alters a methodology already documented at this level of detail** — adding/removing/reordering a fallback tier, changing a calculation approach, switching which data source or column feeds a calculation, changing a filtering/validation threshold that's called out by name in the docs, etc. — update the corresponding file(s) under `docs/docs/` as part of the same change, not as a separate follow-up. The directory layout mirrors the pipeline stages, so the right file is usually easy to locate:
+**Whenever a code change alters a methodology already documented at this level of detail** — adding/removing/reordering a fallback tier, changing a calculation approach, switching which data source or column feeds a calculation, changing a filtering/validation threshold that's called out by name in the docs, etc. — update the corresponding file(s) under `docs/` as part of the same change, not as a separate follow-up. The directory layout mirrors the pipeline stages, so the right file is usually easy to locate:
 - `Methodology/Data Cleaning/` — EIA-923/EIA-930/CEMS cleaning steps
 - `Methodology/Data Aggregation/` — subplant aggregation, primary fuel assignment, BA aggregation
 - `Methodology/Converting Gross to Net Generation.md` — gross-to-net conversion hierarchy
@@ -195,5 +195,5 @@ When editing the docs, follow MyST's conventions (see the [MyST guide](https://m
 
 ## Contribution workflow
 
-`main` is protected by convention, not just tooling — work happens on a descriptively-named feature branch and lands via PR, never a direct commit to `main`. The PR template (`.github/pull_request_template.md`) asks for purpose, what the code does, how it was tested, where to look, and a checklist that echoes conventions already noted above: update `docs/docs/` for methodology changes, clear notebook outputs, add docstrings/type hints to new functions.
+`main` is protected by convention, not just tooling — work happens on a descriptively-named feature branch and lands via PR, never a direct commit to `main`. The PR template (`.github/pull_request_template.md`) asks for purpose, what the code does, how it was tested, where to look, and a checklist that echoes conventions already noted above: update `docs/` for methodology changes, clear notebook outputs, add docstrings/type hints to new functions.
 

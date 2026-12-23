@@ -24,7 +24,7 @@ How long will it take for reviewers and observers to understand this code change
 What issues were identified that are not being addressed in this PR but should be addressed in future work?
 
 ### Checklist
-- [ ] Update the documentation (in `docs/docs/`) to reflect changes made in this PR
+- [ ] Update the documentation (in `docs/`) to reflect changes made in this PR
 - [ ] Format all updated python files using `ruff`
 - [ ] Clear outputs from all notebooks modified
 - [ ] Add docstrings and type hints to any new functions created
