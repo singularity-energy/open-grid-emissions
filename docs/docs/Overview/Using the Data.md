@@ -4,7 +4,7 @@ short_title: Using the Data
 label: using_the_data
 ---
 
-## Data Availability
+## Data Coverage
 
 The latest release includes data for year 2005-2025 covering the contiguous United States, Alaska, and Hawaii, as well as Puerto Rico from 2018 onward. 2018 is the first year that the EIA reports generator data for Puerto Rico in its monthly EIA-860M files.
 
@@ -48,11 +48,9 @@ Columns that OGE does not calculate yet are blank, with their headers grayed out
 
 From 2016 onward, OGE also publishes the annual grid gross loss (the share of the electricity entering the grid that is lost in transmission and distribution) of each interconnection and of the U.S., with the supply and disposition of electricity it is calculated from. Each year's results include a `grid_gross_loss` folder with a single file, `grid_gross_loss.csv`, in MWh only. See [Grid Gross Loss](../Methodology/Grid%20Gross%20Loss.md) for the method and the [data dictionary](#grid-gross-loss-table) below for its columns.
 
-<!-- theme: info -->
-
-> #### Carbon accounting data in Hawaii and Alaska
->
-> Our carbon accounting data does not include balancing authorities in Hawaii and Alaska, because those BAs do not report their electricity interchange to the EIA. Users interested in carbon accounting in these BAs should use the *power sector data* for their BA of interest.
+:::{note} Carbon accounting data in Hawaii and Alaska
+Our carbon accounting data does not include balancing authorities in Hawaii and Alaska, because those BAs do not report their electricity interchange to the EIA. Users interested in carbon accounting in these BAs should use the *power sector data* for their BA of interest.
+:::
 
 
 

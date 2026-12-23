@@ -3,11 +3,6 @@ title: Physics-based Reconciliation of EIA-930 Data
 short_title: Physics-Based Reconciliation
 label: physics_reconciliation_eia930
 ---
-<script
-  src="https://cdn.mathjax.org/mathjax/latest/MathJax.js?config=TeX-AMS-MML_HTMLorMML"
-  type="text/javascript">
-</script>
-
 
 EIA-930 data are not always physically consistent. In a given hour, a balancing authority's (BA's) demand plus its net exports may not equal its net generation, its total interchange may not equal the sum of its interchange with each neighbor, two neighboring BAs may disagree about the electricity that flowed between them, and a BA's generation by energy source may not add up to its total net generation. EIA-930 data also contain missing hours and anomalous values.
 
