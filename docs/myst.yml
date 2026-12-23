@@ -20,6 +20,8 @@ project:
         - "https://www.sciencedirect.com/**"
         - "https://onlinelibrary.wiley.com/**"
         - "https://www.pnas.org/**"
+        # Read the Docs answers some requests from GitHub's runners with 403
+        - "https://catalystcoop-pudl.readthedocs.io/**"
         # DOI links that redirect to PNAS
         - "https://doi.org/10.1073/**"
     # MyST fetches citation data for DOI links from doi.org, which sometimes fails to
