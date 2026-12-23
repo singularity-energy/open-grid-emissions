@@ -15,6 +15,7 @@ The Open Grid Emissions (OGE) methodology is based on the U.S. EPA's [eGRID](htt
 - **eGRID:** eGRID2023 (published June 2025), including the [eGRID2023 Technical Guide](https://www.epa.gov/egrid) and the [eGRID R production model](https://github.com/USEPA/egrid) at commit [`08eddc7`](https://github.com/USEPA/egrid/commit/08eddc7) (June 12, 2025).
 - **OGE:** data release v0.8.0, with the methodology as of OGE commit [`b1ffdb0`](https://github.com/singularity-energy/open-grid-emissions/commit/b1ffdb0) (v0.8.0 plus later changes).
 
+(1-new-features-and-data-added-in-oge)=
 ## 1. New features and data added in OGE
 
 - **Hourly and monthly data.** eGRID publishes annual values only. OGE publishes hourly (2019 onward), monthly, and annual data for plants, subplants, and balancing areas, with timestamps in both UTC and local time.
@@ -26,6 +27,7 @@ The Open Grid Emissions (OGE) methodology is based on the U.S. EPA's [eGRID](htt
 - **Energy storage detail.** OGE has a separate storage fuel category, storage charging and discharging (MWh), and a classification of each storage resource as standalone, co-located, or hybrid ([methodology](../Methodology/Data%20Aggregation/Energy%20Storage.md)).
 - **Data quality metadata.** For each subplant-month, OGE records the input data source, hourly profile method, and gross-to-net method. It also publishes summary metrics such as the share of data from CEMS vs EIA, the share of EIA data from annual reporters, and CEMS measurement quality ([details](../Data%20Validation/Data%20Quality%20Metrics.md)).
 
+(2-how-does-oge-differ-from-egrid)=
 ## 2. How does OGE differ from eGRID?
 
 ### Summary of the 2023 comparison
@@ -53,6 +55,7 @@ In most cases, the OGE and eGRID data are identical. However, where the outputs 
 
 In the tables below, **Effect** describes the implication of the methodological difference. **Observed impact** describes the overall impact of this difference on outputs between eGRID2023 and OGE 2023 data. **Example** lists a specific example of this difference.
 
+(2a-convention-differences)=
 ### 2a. Convention differences
 
 These differ between the datasets, but neither approach is more accurate.
@@ -107,6 +110,7 @@ The generator sheet has each generator's EIA-923 net generation, as in eGRID, so
 
 The subplant sheet is not in eGRID. It has one row for each subplant in OGE's results, with the plant sheet's data columns, and its attribute columns are those that can differ between a plant's subplants. Each subplant lists the IDs of its rows on the unit sheet (`UNITIDS`) and of its generators (`GENIDS`), which link it to the unit and generator sheets, and counts them in `NUMUNT` and `NUMGEN`, as the plant sheet does. A subplant with CAMPD units lists their EPA unit IDs. A subplant without them lists its generators, which are units of their own on the unit sheet, so its unit IDs are the same as its generator IDs. The plant sheet's counts and CAPD flag are summed from its subplants, like its data columns. eGRID's plant unit count is the plant's number of rows on the unit file, but in OGE a few units and generators with no data belong to subplants that have no row in OGE's subplant results, such as CAMPD units that didn't operate all year. They're still on the unit and generator sheets, but aren't counted on the plant sheet, and a plant whose only CAMPD units are such units isn't flagged as reporting to CAMPD. A plant with no subplant rows at all isn't on the plant sheet.  
 
+(2b-egrid2023-bugs)=
 ### 2b. eGRID2023 bugs
 
 Most of these bugs represent differences between the methodology described in the eGRID Technical Guide and the implemented [eGRID R production model](https://github.com/USEPA/egrid). Others, such as the capacity factor in leap years, are errors in both. 
@@ -126,6 +130,7 @@ Most of these bugs represent differences between the methodology described in th
 **Nonbaseload values in eGRID2024 and eGRID2025.** eGRID's 2024 and 2025 data files (produced by Cornerstone, not EPA) are not internally consistent. For about half of their plants, the plant nonbaseload generation (`PLNGENNB`) is not the plant's net generation times its nonbaseload factor, as the Technical Guide and eGRID's code define it. Their regional nonbaseload rates divide emissions weighted by the plants' nonbaseload factors by the sum of that nonbaseload generation, which is about 16% lower than the generation weighted by the same factors. So their regional nonbaseload rates are about 18% higher than the rates calculated from their own plant data (for the U.S. in 2024, 1,622 vs. 1,368 lb CO2/MWh). EPA's eGRID files for 2019 to 2023 are consistent. OGE's nonbaseload factors match eGRID2024's closely, so compare OGE's regional nonbaseload rates with rates recalculated from eGRID's plant sheet rather than with its published regional rates for these years.
 
 
+(2c-oge-methodological-enhancements)=
 ### 2c. OGE methodological enhancements
 
 These are deliberate methodological choices in eGRID that OGE improves on.
@@ -213,6 +218,7 @@ OGE's eGRID-format workbook keeps eGRID's GGL columns, but fills them so that eG
 | Direct use and customer-sited sales (`DIRCTUSE`) | Self-supplied direct use, plus the sales of customer-sited plants, which never enter the grid |
 | Grid gross loss (`GGRSLOSS`) | OGE's GGL, as a percentage with two decimals |
 
+(3-what-egrid-provides-that-oge-does-not-yet)=
 ## 3. What eGRID provides that OGE does not (yet)
 
 eGRID publishes these data that OGE does not produce, so the matching fields of OGE's eGRID-format workbook (see [Using the Data](Using%20the%20Data.md#files)) are blank:

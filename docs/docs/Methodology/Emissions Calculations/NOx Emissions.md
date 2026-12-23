@@ -30,7 +30,7 @@ Calculating uncontrolled and controlled NOx emissions relies on boiler design, e
 According to the EPA's eGRID documentation, certain types of geothermal plants can have NOx emissions (see [this issue](https://github.com/singularity-energy/open-grid-emissions/issues/69)):
 > While CO2 is a gas in the geothermal reservoir, SO2 and NOx result from hydrogen sulfide combustion.
 
-These factors are loaded separately from our [manual geothermal emissions factor table](https://github.com/singularity-energy/open-grid-emissions/blob/main/data/manual/geothermal_emission_factors.csv). These factors are added before calculating uncontrolled NOx emissions.
+These factors are loaded separately from our [manual geothermal emissions factor table](https://github.com/singularity-energy/open-grid-emissions/blob/main/src/oge/reference_tables/geothermal_emission_factors.csv). These factors are added before calculating uncontrolled NOx emissions.
 
 ## Future Work, Known Issues, and Open Questions
 - Missing NOx emissions in CEMS are not currently being imputed ([details](https://github.com/singularity-energy/open-grid-emissions/issues/153))

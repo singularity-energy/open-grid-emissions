@@ -3,7 +3,7 @@ title: Assigning Energy Source Codes
 label: assign_esc
 ---
 
-There are 41 unique `energy_source_code` for specific fuels that may be consumed by or associated with each boiler, generator, or plant (a complete list of the `energy_source_code` used by this project can be found [here](https://github.com/singularity-energy/open-grid-emissions/blob/main/data/manual/energy_source_groups.csv)).
+There are 41 unique `energy_source_code` for specific fuels that may be consumed by or associated with each boiler, generator, or plant (a complete list of the `energy_source_code` used by this project can be found [here](https://github.com/singularity-energy/open-grid-emissions/blob/main/src/oge/reference_tables/energy_source_groups.csv)).
 
 ## Assigning energy source codes to CEMS data
 Although CEMS reports the total amount of fuel consumed in each hour, it does not include information about the type of fuel being consumed in each hour. Each unit is assigned a single energy source code, using the first of the following that is available:
@@ -18,7 +18,7 @@ Although CEMS reports the total amount of fuel consumed in each hour, it does no
 ## Updating "Other" (OTH) Energy Source Codes
 Sometimes the `energy_source_code` reported for a specific data point is "Other" (OTH). A fuel type of other may be reported when the fuel consumed does not exactly fit with one of the 40 other fuel types used by the EIA. Other fuel codes are problematic because there are no emissions factors associated with them, so emissions associated with other fuel consumption will be other. Thus, the data pipeline manually updates all "other" fuel types with specific named fuel types.
 
-All of the manual fuel type updates that we make can be found in [this table](https://github.com/singularity-energy/open-grid-emissions/blob/main/data/manual/updated_oth_energy_source_codes.csv). We manually identified these updated codes by examining the heat content of the OTH fuel reported for each plant in the IEA-923 GF table and comparing it to the range of heat content of other named fuels. In certain cases, the plant name also provided some clues (e.g. if the generator was located at an oil refinery, or a paper mill, or a phosphate plant).
+All of the manual fuel type updates that we make can be found in [this table](https://github.com/singularity-energy/open-grid-emissions/blob/main/src/oge/reference_tables/updated_oth_energy_source_codes.csv). We manually identified these updated codes by examining the heat content of the OTH fuel reported for each plant in the IEA-923 GF table and comparing it to the range of heat content of other named fuels. In certain cases, the plant name also provided some clues (e.g. if the generator was located at an oil refinery, or a paper mill, or a phosphate plant).
 
 ![fuel_heat_content.png](../../../assets/images/fuel_heat_content.png)
 

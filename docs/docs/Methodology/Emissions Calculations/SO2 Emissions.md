@@ -25,7 +25,7 @@ Measured SO2 data is reported in CEMS, but otherwise must be estimated. Unlike g
 According to the EPA's eGRID documentation, certain types of geothermal plants can have SO2 emissions (see [this issue](https://github.com/singularity-energy/open-grid-emissions/issues/69)):
 > While CO2 is a gas in the geothermal reservoir, SO2 and NOx result from hydrogen sulfide combustion.
 
-These factors are loaded separately from our [manual geothermal emissions factor table](https://github.com/singularity-energy/open-grid-emissions/blob/main/data/manual/geothermal_emission_factors.csv). These factors are added before calculating uncontrolled SO2 emissions.
+These factors are loaded separately from our [manual geothermal emissions factor table](https://github.com/singularity-energy/open-grid-emissions/blob/main/src/oge/reference_tables/geothermal_emission_factors.csv). These factors are added before calculating uncontrolled SO2 emissions.
 
 ## Future Work, Known Issues, and Open Questions
 - Issues with SO2 emission factors for coal plants with fluidized bed boilers ([details](https://github.com/singularity-energy/open-grid-emissions/issues/248))

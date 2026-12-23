@@ -6,7 +6,7 @@ label: input_data
 **EPA Continuous Emissions Monitoring System (CEMS) data**
 * **What is it**: Measured hourly gross generation, fuel consumption, and emissions (CO2, NOx, SO2) data for emitting power generation units > 25MW
 * **How we use it**: Primary source for hourly emissions and generation data
-* **More information**: [https://ampd.epa.gov/ampd/](https://ampd.epa.gov/ampd/)
+* **More information**: [https://campd.epa.gov/](https://campd.epa.gov/)
 
 **EPA Mercury and Air Toxics Standards (MATS) data**
 * **What is it**: Measured hourly mercury (Hg) emissions reported to the EPA by coal- and petroleum coke-fired generating units that continuously monitor Hg, from 2015 onward
@@ -66,4 +66,4 @@ label: input_data
 **gridemissions repository**
 * **What is it**: Tools for tracking EIA-930 power sector data
 * **How we use it**: Our cleaning of raw EIA-930 data (`oge.physics_reconciliation`) and our calculation of consumption-based emissions totals are adapted from this package
-* **More information**: [https://gridemissions.jdechalendar.su.domains/#/code](https://gridemissions.jdechalendar.su.domains/#/code)
+* **More information**: [https://github.com/jdechalendar/gridemissions](https://github.com/jdechalendar/gridemissions)
