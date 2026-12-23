@@ -1,8 +1,7 @@
 ---
-stoplight-id: interconnection_assignment
+title: Assigning Plants to Interconnections
+label: interconnection_assignment
 ---
-
-## Assigning plants to interconnections
 
 An interconnection is a synchronous grid: within it, generators run in step with each other and electricity can flow freely, while separate interconnections are linked only by DC ties, if at all. The lower 48 states are split between three interconnections, the Eastern Interconnection, the Western Interconnection, and the Electric Reliability Council of Texas (ERCOT). Alaska, Hawaii, and Puerto Rico each have one or more grids of their own. Some regional analyses, such as estimating the share of electricity lost on the grid (see [Grid Gross Loss](../Grid%20Gross%20Loss.md)), need to know which interconnection each plant is in.
 

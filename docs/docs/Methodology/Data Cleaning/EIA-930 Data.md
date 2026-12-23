@@ -1,8 +1,8 @@
 ---
-stoplight-id: cleaning_eia930
+title: EIA-930 Data
+label: cleaning_eia930
 ---
 
-## EIA-930 data
 All of the EIA-930 data used by OGE is loaded from tables created by the PUDL project. We use three of the many data types provided by EIA-930:
 
 * Hourly fuel-specific generation for each Balancing Authority (BA)

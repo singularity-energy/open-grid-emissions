@@ -1,8 +1,7 @@
 ---
-stoplight-id: primary_fuel
+title: Assigning Plant Primary Fuel
+label: primary_fuel
 ---
-
-## Assigning Plant Primary Fuel
 
 The primary fuel of a plant is assigned based on the `energy_source_code` that has the highest annual volume of `fuel_consumed_for_electricity_mmbtu` (fuel consumed for electricity generation, which excludes fuel used for useful thermal output at combined heat and power plants), as reported in the EIA-923 generation and fuel table.
 

@@ -1,8 +1,8 @@
 ---
-stoplight-id: ghg_emissions
+title: Calculating GHG Emissions
+short_title: GHG Emissions
+label: ghg_emissions
 ---
-
-## Calculating GHG Emissions
 
 The Open Grid Emissions Initiative includes emission mass data for the three primary greenhouse gases (GHGs) emitted by electric generators that contibute to human-driven climate change: carbon dioxide (CO2), methane (CH4), and nitrous oxide (N2O).
 

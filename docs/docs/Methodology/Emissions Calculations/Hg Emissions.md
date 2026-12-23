@@ -1,8 +1,9 @@
 ---
-stoplight-id: hg_emissions
+title: Mercury (Hg) emissions
+short_title: Hg Emissions
+label: hg_emissions
 ---
 
-## Mercury (Hg) emissions
 Mercury (Hg) is a toxic heavy metal that is released when fuels containing trace amounts of it, especially coal, are burned. Starting in 2015, coal- and oil-fired electric generating units larger than 25 MW were subject to the EPA's [Mercury and Air Toxics Standards (MATS)](https://www.epa.gov/stationary-sources-air-pollution/mercury-and-air-toxics-standards), and many of these units report hourly Hg emissions to the EPA.
 
 OGE currently only includes the Hg emissions that are measured and reported under MATS. Unlike CO2, NOx, and SO2, Hg emissions are not estimated for units that don't report them, so Hg data is only available for some subplants and plants. This is consistent with eGRID, which reports Hg emissions for individual units but leaves its plant-level and regional Hg fields blank, because Hg data is not available for every unit at a plant.

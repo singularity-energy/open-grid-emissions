@@ -1,8 +1,7 @@
 ---
-stoplight-id: ba_aggregation
+title: Aggregating Plant Data to Balancing Authority
+label: ba_aggregation
 ---
-
-## Aggregating plant data to balancing authority
 
 In addition to plant-level data, OGE includes data aggregated to the balancing authority level.
 

@@ -1,8 +1,7 @@
 ---
-stoplight-id: partial_cems_plant
+title: Shaping EIA Subplants with Partial CEMS Plant Data
+label: partial_cems_plant
 ---
-
-### Shaping EIA subplants with partial CEMS plant data
 
 In certain cases, there is hourly CEMS data reported for some, but not all subplants at a single plant. In this case, we use the combined hourly profile of the subplants that do report to CEMS to shape the monthly data for the subplants that do not report any data to CEMS. This approach assumes that the hourly operational of all subplants at a single plant will be similar, although further research is needed to establish the accuracy of this assumption.
 

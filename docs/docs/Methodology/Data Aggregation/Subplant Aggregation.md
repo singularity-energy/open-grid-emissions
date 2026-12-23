@@ -1,8 +1,8 @@
 ---
-stoplight-id: subplant_aggregation
+title: Background on power plant configuration and data crosswalking
+short_title: Subplant Aggregation
+label: subplant_aggregation
 ---
-
-## Background on power plant configuration and data crosswalking
 
 > NOTE: There are many different terms used to describe the different parts of a power plant: boiler, generator, turbine (prime mover), and unit. We recommend reading [this resource](https://github.com/USEPA/camd-eia-crosswalk#what-is-the-lowest-level-of-spatial-aggregation-for-each-data-set) from the U.S. EPA about how these terms are defined and how they are related.
 

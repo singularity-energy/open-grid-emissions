@@ -1,8 +1,8 @@
 ---
-stoplight-id: pipeline_overview
+title: Overview of the Data Pipeline
+label: pipeline_overview
 ---
 
-# Overview of the data pipeline
 The pipeline is run for each year following several steps that are enumerated below. Note that these steps will differ depending on the year that is processed. The reason is that complete EIA-930 data is available in 2019 onward, which is used to assign an hourly profile to non-CEMS data.
 
 1. **Download data**: Download data, including CEMS and MATS (via PUDL), EIA Forms 860, 861, and 923 (raw data and via PUDL), the December EIA-860M files (for Puerto Rico generators), EPA-EIA Power Sector Data Crosswalk, EPA CAMPD facility attributes, EIA-930 data

@@ -1,8 +1,9 @@
 ---
-stoplight-id: biomass_adjustments
+title: Background on adjusting biomass emissions
+short_title: Adjusting Emissions for Biomass
+label: biomass_adjustments
 ---
 
-## Background on adjusting biomass emissions
 The combustion of biomass releases greenhouse gases and other air pollutants into the atmosphere. However, the EPA's eGRID database includes a legacy calculation of biomass-adjusted emissions values. As they explain in the eGRID technical support document:
 > Prior editions of eGRID applied a biomass adjustment to the annual emission values based on an assumption of zero emissions from biomass combustion. This assumes that the amount of carbon sequestered during biomass growth equals the amount released during combustion, without consideration of other factors. For reasons of consistency, the same approach is applied in eGRID2023.
 

@@ -1,8 +1,8 @@
 ---
-stoplight-id: contributing
+title: Contribute
+label: contributing
 ---
 
-## Contribute
 There are many ways that you can contribute!
  - Tell us how you are using the dataset or python tools
  - Request new features or data outputs by submitting a feature request or emailing us at <>

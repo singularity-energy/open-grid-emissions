@@ -1,8 +1,9 @@
 ---
-stoplight-id: chp_adjustments
+title: Background on Combined Heat and Power generation
+short_title: Adjusting Emissions for CHP
+label: chp_adjustments
 ---
 
-## Background on Combined Heat and Power generation
 Combined Heat and Power (CHP) plants produce both electricity and useful thermal energy in the form of heat or steam that may be used for industrial, commercial, or space conditioning purposes. Thus, when considering the emission intensity of generated electricity, the portion of the fuel that was consumed to produce useful thermal output should be excluded from this calculation. At its most basic, this adjustment involves calculating an electric allocation factor (which represents the percentage of fuel consumption was used to generate electricity) and then multiplying it by fuel and emissions totals for each plant. All totals that have been adjusted in this way use the `_for_electricity` string in the column name.
 
 The formula and assumptions used for calculating the electric allocation factor are copied directly from the [eGRID2023 Technical Guide](https://www.epa.gov/egrid) and is summarized below (track progress on updates to this methodology [here](https://github.com/singularity-energy/open-grid-emissions/issues/23)).

@@ -1,8 +1,8 @@
 ---
-stoplight-id: using_the_data
+title: Summary of the Data
+short_title: Using the Data
+label: using_the_data
 ---
-
-# Summary of the Data
 
 ## Data Availability
 

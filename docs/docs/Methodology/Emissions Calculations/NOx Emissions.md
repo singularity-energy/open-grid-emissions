@@ -1,8 +1,9 @@
 ---
-stoplight-id: nox_emissions
+title: Calculating NOx emissions
+short_title: NOx Emissions
+label: nox_emissions
 ---
 
-## Calculating NOx emissions
 Nitrogen Oxides (NOx) are air pollutants emitted by electric generators as the result of combusting fuels, and according to the U.S. EPA are precursors to the formation of ozone (smog), fine particulates, acid rain, and other environmental and human health impacts.
 
 Measured NOx data is reported in CEMS, but otherwise must be estimated. Unlike greenhouse gases, whose emissions depend solely on the heat input and type of fuel consumed, NOx emissions additionally depend on the prime mover type, several boiler design parameters, and any NOx control equipment that is installed in the stack. The process of estimating NOx emissions thus consists of three primary steps:

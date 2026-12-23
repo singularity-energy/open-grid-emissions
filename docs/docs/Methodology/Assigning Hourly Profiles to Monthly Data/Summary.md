@@ -1,8 +1,8 @@
 ---
-stoplight-id: hourly_shaping_summary
+title: Assigning an hourly profile to lower-resolution data
+short_title: Summary of Approach
+label: hourly_shaping_summary
 ---
-
-## Assigning an hourly profile to lower-resolution data
 
 One of the novel contributions of the Open Grid Emissions Initiative is a method for assigning hourly profiles to data that are reported at a lower resolution.
 

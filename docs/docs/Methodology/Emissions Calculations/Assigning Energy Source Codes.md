@@ -1,5 +1,6 @@
 ---
-stoplight-id: assign_esc
+title: Assigning Energy Source Codes
+label: assign_esc
 ---
 
 There are 41 unique `energy_source_code` for specific fuels that may be consumed by or associated with each boiler, generator, or plant (a complete list of the `energy_source_code` used by this project can be found [here](https://github.com/singularity-energy/open-grid-emissions/blob/main/data/manual/energy_source_groups.csv)).

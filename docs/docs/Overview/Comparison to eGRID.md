@@ -1,8 +1,8 @@
 ---
-stoplight-id: egrid_comparison
+title: Comparing Data to eGRID
+short_title: Comparison to eGRID
+label: egrid_comparison
 ---
-
-# Comparing Data to eGRID
 
 The Open Grid Emissions (OGE) methodology is based on the U.S. EPA's [eGRID](https://www.epa.gov/egrid) methodology, and both datasets are built mostly from the same public data (EPA CAMD/CEMS, EIA-860, and EIA-923). This page compares the two in three parts:
 

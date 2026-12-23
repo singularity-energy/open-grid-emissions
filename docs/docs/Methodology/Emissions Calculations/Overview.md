@@ -1,8 +1,7 @@
 ---
-stoplight-id: emissions_overview
+title: Overview
+label: emissions_overview
 ---
-
-## Overview
 
 The Open Grid Emissions Initiative includes power sector emissions data for the three primary greenhouse gases (GHGs), carbon dioxide (CO2), methane (CH4), and nitrous oxide (N2O), as well as other air pollutants including nitrogen oxides (NOx), sulfur dioxide (SO2), and mercury (Hg). These data represent only direct power sector emissions from the combustion or consumption of fossil, biogenic, and other fuels. This dataset does not include any lifecycle emissions related to the extraction or transportation of these fuels, or the construction or operation of the power plant. Emissions are reported both on a mass basis, and on an intensity basis (in the form of an emission factor that represents emissions mass normalized by generation of consumption of electricity). In addition to reporting total emissions, the OGE also includes emissions data that has been adjusted for biomass emissions and for combined heat and power (CHP) plants.
 

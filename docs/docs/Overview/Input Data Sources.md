@@ -1,8 +1,7 @@
 ---
-stoplight-id: input_data
+title: Input Data Sources
+label: input_data
 ---
-
-## Input Data Sources
 
 **EPA Continuous Emissions Monitoring System (CEMS) data**
 * **What is it**: Measured hourly gross generation, fuel consumption, and emissions (CO2, NOx, SO2) data for emitting power generation units > 25MW

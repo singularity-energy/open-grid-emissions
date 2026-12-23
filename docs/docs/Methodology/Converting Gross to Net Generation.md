@@ -1,8 +1,9 @@
 ---
-stoplight-id: gross_to_net
+title: Background of Gross Generation and Net Generation
+short_title: Converting Gross to Net Generation
+label: gross_to_net
 ---
 
-## Background of Gross Generation and Net Generation
 Gross generation describes the total amount of electricity, in MWh, that is generated as measured at the terminal of a generator. However, the amount of generation that a power plant injects into the grid is referred to as “net generation,” which is gross generation net any losses between the generator and the point at which the power plant is interconnected to the grid. These losses result from electricity consumed by auxiliary equipment used to generate electricity (pumps, compressors, feed systems), control emissions, and operate the building (lighting, air conditioning, SCADA systems), as well as electrical losses in the high voltage power system ([EPRI 2011](https://www.epri.com/research/products/1024651)). These losses are known by various names including “house loads,” “station use,” “parasitic loads,” and “auxiliary loads.” Certain losses, such as those related to drivepower systems, scale with gross generation, and can be thought of as an efficiency penalty for gross generation. Other losses, such as those related to station use for controls and building operation, can be thought of as “always on” loads that are independent of the amount of electricity being generated at any moment.
 
 Generally in power systems emissions analysis, we primarily care about net generation. The monthly generation reported in EIA-923 represents net generation, but the hourly generation reported in CEMS represents gross generation. In order to calculate hourly production-based emission factors, hourly gross generation must be converted to hourly net generation.

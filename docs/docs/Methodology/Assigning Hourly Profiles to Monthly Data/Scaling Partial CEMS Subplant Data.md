@@ -1,8 +1,7 @@
 ---
-stoplight-id: partial_cems_subplant
+title: Scaling Partial CEMS Subplant Data
+label: partial_cems_subplant
 ---
-
-### Scaling partial CEMS subplant data
 
 Because subplants may include multiple CEMS units, in some cases we have hourly CEMS data for some units that make up a subplant but not others. In the case that there is partial CEMS subplant data for a given month, the pipeline scales the partial hourly data to match the monthly total reported for the complete subplant in EIA-923. This approach assumes that the hourly operational profile of all units within a subplant will be similar, although further research is needed to establish the accuracy of this assumption.
 

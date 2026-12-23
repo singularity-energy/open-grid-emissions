@@ -1,8 +1,9 @@
 ---
-stoplight-id: fossil_only_residual_mix
+title: Background on residual mixes
+short_title: Fossil-Only Residual Mix
+label: fossil_only_residual_mix
 ---
 
-## Background on residual mixes
 The GHG Protocol Scope 2 Guidance describes two methods for calculating emissions from electricity consumption: location-based and market-based accounting. Location-based accounting uses the emission rate of the electricity physically delivered by the grid, while market-based accounting uses the emission rate of the specific generation that an entity has a contractual claim to, for example through energy attribute certificates (EACs) such as renewable energy certificates (RECs).
 
 In market-based accounting, a residual mix emission rate is needed for electricity that has no specific claim attached to it, for example:

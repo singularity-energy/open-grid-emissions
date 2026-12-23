@@ -1,8 +1,9 @@
 ---
-stoplight-id: cleaning_cems
+title: Loading data from PUDL
+short_title: CEMS Data
+label: cleaning_cems
 ---
 
-## Loading data from PUDL
 All of the CEMS data used by OGE is loaded from pre-cleaned versions of these files created by the PUDL project. The PUDL transformation process cleans the input data so that it is adjusted for uniformity, corrected for errors, and ready for bulk programmatic use.
 
 A comprehensive list of transformations made by by pudl can be found [here](https://catalystcoop-pudl.readthedocs.io/en/latest/data_sources/epacems.html#pudl-data-transformations) , but the most notable data cleaning that pudl performs is:

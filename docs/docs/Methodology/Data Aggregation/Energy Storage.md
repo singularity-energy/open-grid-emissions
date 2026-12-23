@@ -1,8 +1,8 @@
 ---
-stoplight-id: energy_storage
+title: Identifying Energy Storage Resources
+short_title: Energy Storage
+label: energy_storage
 ---
-
-## Identifying Energy Storage Resources
 
 Energy storage resources do not generate electricity from a fuel. Instead, they charge from the grid or from a co-located generator and later discharge that energy. How a storage resource relates to other generators also affects how its data is reported. For example, a battery that is metered together with a solar array may have its discharge reported as part of the solar generation. To help users interpret and aggregate data for these resources, OGE identifies energy storage generators and categorizes each one by how it is connected to other generators.
 

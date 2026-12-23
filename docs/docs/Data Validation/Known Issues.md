@@ -1,7 +1,8 @@
 ---
-stoplight-id: known_issues
+title: Known Issues
+label: known_issues
 ---
-## Known Issues
+
 While to our knowledge, the published OGE data represents the highest-quality data of its kind that is publicly available, there are nevertheless a number of known data quality issues with the published OGE data.
 
 We maintain a [list of these known issues on GitHub](https://github.com/singularity-energy/open-grid-emissions/issues), and seek to prioritize and fix these issues over time. 

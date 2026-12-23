@@ -1,7 +1,8 @@
 ---
-stoplight-id: quality_metrics
+title: Data Quality Metrics
+label: quality_metrics
 ---
-## Data Quality Metrics
+
 To help data users understand the quality of the published data, the dataset includes several tables that summarize different types of metadata.
 
 ### Input Data Source

@@ -1,8 +1,7 @@
 ---
-stoplight-id: nonbaseload_emission_rates
+title: Nonbaseload Emission Rates
+label: nonbaseload_emission_rates
 ---
-
-## Nonbaseload emission rates
 
 Nonbaseload emission rates are a type of marginal emission rate which estimate the emission rate of the generation that is most likely to change when demand changes, such as when energy efficiency or renewable energy displaces other generation. They are sometimes used to estimate the emissions avoided by such projects. They should not be used to assign emissions to electricity use in carbon footprints or GHG inventories (scope 2 emissions); use OGE's [consumed emission rates](../Emissions%20Calculations/Consumption-based%20Emissions.md) or total generated emission rates for that.
 

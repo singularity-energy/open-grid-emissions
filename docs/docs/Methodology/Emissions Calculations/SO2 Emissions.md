@@ -1,8 +1,9 @@
 ---
-stoplight-id: so2_emissions
+title: Calculating SO2 emissions
+short_title: SO2 Emissions
+label: so2_emissions
 ---
 
-## Calculating SO2 emissions
 Sulfur Dioxide (SO2) is an air pollutant emitted by electric generators as the result of combusting fuels (especially coal), and according to the U.S. EPA is a precursor to the formation fine particulates, acid rain, and other environmental and human health impacts.
 
 Measured SO2 data is reported in CEMS, but otherwise must be estimated. Unlike greenhouse gases, whose emissions depend solely on the heat input and type of fuel consumed, NOx emissions additionally depend on the sulfur content of the fuel, the prime mover type, the boiler firing type, and any SO2 control equipment that is installed in the stack. The process of estimating SO2 emissions thus consists of three primary steps:

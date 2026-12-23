@@ -1,8 +1,7 @@
 ---
-stoplight-id: grid_gross_loss
+title: Grid Gross Loss
+label: grid_gross_loss
 ---
-
-## Grid gross loss
 
 Some of the electricity that power plants put onto the grid never reaches end users: it is lost in transmission lines, transformers, and distribution wires on the way. **Grid gross loss (GGL)** is the share of the electricity entering the grid that is lost in transmission and distribution before it reaches an end user. It is used to convert between electricity delivered to customers and electricity generated, for example to estimate the emissions associated with electricity lost on the grid. EPA's eGRID publishes GGL values for this purpose.
 
