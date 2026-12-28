@@ -1309,6 +1309,7 @@ def load_ghg_emission_factors() -> pd.DataFrame:
 
     efs = pd.read_csv(
         reference_table_folder("emission_factors_for_co2_ch4_n2o.csv"),
+        usecols=lambda col: col != "data_source",
         dtype=get_dtypes(),
     )
 
@@ -1331,6 +1332,7 @@ def load_nox_emission_factors() -> pd.DataFrame:
     """
     emission_factors = pd.read_csv(
         reference_table_folder("emission_factors_for_nox.csv"),
+        usecols=lambda col: col != "data_source",
         dtype=get_dtypes(),
     )
 
@@ -1345,6 +1347,7 @@ def load_so2_emission_factors() -> pd.DataFrame:
     """
     df = pd.read_csv(
         reference_table_folder("emission_factors_for_so2.csv"),
+        usecols=lambda col: col != "data_source",
         dtype=get_dtypes(),
     )
 

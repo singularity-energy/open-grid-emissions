@@ -64,6 +64,30 @@ stoplight-id: input_data
 * **How we use it**: to validate our outputs, and as a source for certain static tables (emission factors, conversion factors, etc)
 * **More information**: [https://www.epa.gov/egrid](https://www.epa.gov/egrid)
 
+**Emission factor sources**
+
+The `data_source` column in the [reference tables](https://github.com/singularity-energy/open-grid-emissions/tree/main/src/oge/reference_tables)
+identifies the table and row used for each factor. The code after the colon is the
+source fuel or geothermal type. It can differ from the fuel receiving the factor.
+
+* **CO2, CH4 and N2O**: [EPA eGRID2020 Technical Guide, Table C-1](https://www.epa.gov/system/files/documents/2022-01/egrid2020_technical_guide.pdf#page=109).
+  The original `Source` column records the underlying citation, proxy or absence
+  of a factor. OGE uses the natural gas (NG) row for SC, SG and SGC, which have
+  no rows in C-1. These are separate gas masses per MMBtu of heat input.
+  CO2 is in short tons, CH4 and N2O in pounds. The table contains no GWP weighting.
+* **Geothermal**: [EPA eGRID2020 Technical Guide, Table C-6](https://www.epa.gov/system/files/documents/2022-01/egrid2020_technical_guide.pdf#page=127)
+  gives direct NOx, CO2 and SO2 in lb/MWh by plant type. The stored lb/MMBtu
+  values correspond to dividing by 3.412 MMBtu/MWh, subject to rounding.
+* **Uncontrolled SO2 and NOx**: EIA's Electric Power Annual
+  [Table A.1 (SO2)](https://www.eia.gov/electricity/annual/xls/epa_a_01.xlsx)
+  and [Table A.2 (NOx)](https://www.eia.gov/electricity/annual/xls/epa_a_02.xlsx)
+  give the units, source notes and equipment-specific factors for each fuel.
+  For example, SC uses RC here, while MSB and MSN use MSW. The
+  [generator](https://github.com/singularity-energy/open-grid-emissions/blob/main/src/oge/create_nox_so2_factors.py)
+  records the fuel before filling missing combinations. A citation identifies
+  the input row even when OGE uses a fallback boiler type or prime mover.
+  Use the denominator and sulfur flag in the reference table when applying a factor.
+
 **gridemissions repository**
 * **What is it**: Tools for tracking EIA-930 power sector data
 * **How we use it**: Our cleaning of raw EIA-930 data (`oge.physics_reconciliation`) and our calculation of consumption-based emissions totals are adapted from this package
