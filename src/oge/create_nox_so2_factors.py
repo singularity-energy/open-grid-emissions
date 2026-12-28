@@ -66,6 +66,10 @@ def generate_nox_emission_factor_reference_table() -> pd.DataFrame:
         "IC",
     ]
     nox_factors_eia = standardize_emission_factor_units(nox_factors_eia, factor_columns)
+    # Record the EIA fuel before OGE copies rows for missing fuel codes.
+    nox_factors_eia["data_source"] = (
+        "EIA Electric Power Annual Table A.2: " + nox_factors_eia["energy_source_code"]
+    )
     nox_factors_eia = fill_out_missing_nox_so2_factor_combinations(
         nox_factors_eia, pollutant="nox"
     )
@@ -129,7 +133,7 @@ def generate_nox_emission_factor_reference_table() -> pd.DataFrame:
             "emission_factor",
             "emission_factor_numerator",
             "emission_factor_denominator",
-            # "data_source",
+            "data_source",
         ]
     ].sort_values(by=["energy_source_code", "prime_mover_code", "boiler_firing_type"])
 
@@ -193,6 +197,10 @@ def generate_so2_emission_factor_reference_table() -> pd.DataFrame:
         "IC",
     ]
     so2_factors_eia = standardize_emission_factor_units(so2_factors_eia, factor_columns)
+    # Record the EIA fuel before OGE copies rows for missing fuel codes.
+    so2_factors_eia["data_source"] = (
+        "EIA Electric Power Annual Table A.1: " + so2_factors_eia["energy_source_code"]
+    )
     so2_factors_eia = fill_out_missing_nox_so2_factor_combinations(
         so2_factors_eia, pollutant="so2"
     )
@@ -240,7 +248,7 @@ def generate_so2_emission_factor_reference_table() -> pd.DataFrame:
             "emission_factor_numerator",
             "emission_factor_denominator",
             "multiply_by_sulfur_content",
-            # "data_source",
+            "data_source",
         ]
     ].sort_values(by=["energy_source_code", "prime_mover_code", "boiler_firing_type"])
 
@@ -436,7 +444,7 @@ def create_long_bft_specific_df(
     df_bft = df[
         [
             "energy_source_code",
-            # "data_source",
+            "data_source",
             "emission_factor_numerator",
             "emission_factor_denominator",
         ]
@@ -448,7 +456,7 @@ def create_long_bft_specific_df(
     df_bft = df_bft.melt(
         id_vars=[
             "energy_source_code",
-            # "data_source",
+            "data_source",
             "emission_factor_numerator",
             "emission_factor_denominator",
         ]
