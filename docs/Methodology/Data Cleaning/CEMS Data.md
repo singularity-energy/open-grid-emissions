@@ -6,7 +6,7 @@ label: cleaning_cems
 
 All of the CEMS data used by OGE is loaded from pre-cleaned versions of these files created by the PUDL project. The PUDL transformation process cleans the input data so that it is adjusted for uniformity, corrected for errors, and ready for bulk programmatic use.
 
-A comprehensive list of transformations made by by pudl can be found [here](https://catalystcoop-pudl.readthedocs.io/en/latest/data_sources/epacems.html#pudl-data-transformations) , but the most notable data cleaning that pudl performs is:
+A comprehensive list of transformations made by by pudl can be found [here](https://docs.catalyst.coop/pudl/en/stable/data_sources/epacems.html#pudl-data-transformations) , but the most notable data cleaning that pudl performs is:
  - converts all datetimes to UTC
  - Corrects anomalous `gross_load_mw` values (if a gross load value is greater than 2,000 MW, they assume that they have accidentally reported kWh, so the gross load value is divided by 1,000). This may cause errors if a single unit greater than 2GW of nameplate capacity is ever built.
  - Harmonizes plant ID codes between the EPA version and the EIA version (For some plants, the EPA uses different plant codes from the ones used by the EI.), based on the EPA-EIA power sector data crosswalk (Note: The PSDC does not contain the most up to date plant ID crosswalk. We supplement this matching using the `epa_eia_crosswalk_manual.csv` reference table in OGE)

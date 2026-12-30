@@ -128,7 +128,7 @@ Manual changes to reported categorical data, emission/conversion factor tables, 
 
 ## Code style
 
-Enforced by `ruff` (see `pyproject.toml`): line length 88, double quotes, Google-convention docstrings. Beyond what's enforced, the existing codebase consistently follows these conventions — match them in new/edited code. Column/table naming generally follows [PUDL's naming conventions](https://catalystcoop-pudl.readthedocs.io/en/latest/dev/naming_conventions.html), since OGE builds directly on PUDL tables — match PUDL's naming when adding a column derived from or parallel to a PUDL field, rather than inventing a new convention.
+Enforced by `ruff` (see `pyproject.toml`): line length 88, double quotes, Google-convention docstrings. Beyond what's enforced, the existing codebase consistently follows these conventions — match them in new/edited code. Column/table naming generally follows [PUDL's naming conventions](https://docs.catalyst.coop/pudl/en/stable/dev/naming_conventions.html), since OGE builds directly on PUDL tables — match PUDL's naming when adding a column derived from or parallel to a PUDL field, rather than inventing a new convention.
 
 - **Docstrings**: Google style with `Args:`/`Returns:`/`Raises:` sections and full type annotations in both the signature and the docstring, e.g. `df (pd.DataFrame): data frame to operate on.` Every public function has one.
 - **Imports**: stdlib first, then third-party (pandas/numpy typically first), blank line, then local `oge` imports. Local imports mix `import oge.<module> as <module>` (for modules used many times) and `from oge.<module> import <thing>` (for specific helpers/constants); multi-name imports from `oge.constants` use a parenthesized multi-line list.
