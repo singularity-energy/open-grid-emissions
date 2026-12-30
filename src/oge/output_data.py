@@ -1256,11 +1256,12 @@ def identify_percent_of_data_by_input_source(
     primary_fuel_table: pd.DataFrame,
 ) -> pd.DataFrame:
     """For each BA, identifies the percentage of input data (at the subplant level) from
-    one of 4 sources, for each data column:
+    one of 5 sources, for each data column:
         - cems_hourly
         - eia_annual
         - eia_monthly
         - eia_multiple
+        - eia_assumed_monthly
 
     Args:
         cems (pd.DataFrame): used to identify the data source
@@ -1393,6 +1394,7 @@ def identify_percent_of_data_by_input_source(
                     "annual": "eia_annual",
                     "monthly": "eia_monthly",
                     "multiple": "eia_multiple",
+                    "assumed_monthly": "eia_assumed_monthly",
                 }
             )
             source_of_input_data.append(subplant_data)
@@ -1426,6 +1428,7 @@ def identify_percent_of_data_by_input_source(
                     "annual": "eia_annual",
                     "monthly": "eia_monthly",
                     "multiple": "eia_multiple",
+                    "assumed_monthly": "eia_assumed_monthly",
                 }
             )
             source_of_input_data.append(subplant_data)

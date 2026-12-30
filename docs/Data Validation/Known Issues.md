@@ -35,43 +35,19 @@ plant_id_eia subplant_id
 [...]
 ```
 
-### Some generation and fuel data from EIA-923 is being erroneously allocated
-For 7 plants, the total generation or fuel allocated to individual generators does not match the total generation or fuel associated with the plant in the raw input data. Possible causes include inconsistent reporting of prime movers or fuel types between EIA-923 tables, mid-year plant retirements, anomalous fuel totals being reported, or other unknown issues. E.g., for 2022:
+### Some generation and fuel data from EIA-923 is not allocated to generators
+For a few plants, the total generation or fuel allocated to individual generators by PUDL (see [Allocating Generation and Fuel Data](../Methodology/Data%20Cleaning/EIA-923%20Data.md#allocating-generation-and-fuel-data)) does not match the total generation or fuel associated with the plant in the EIA-923 generation and fuel table. This happens when the generation and fuel table reports data for a prime mover or energy source that doesn't match any of the plant's generators in EIA-860, or for generators whose status in EIA-860 shows that they weren't operating. For example, in 2024:
+- Plant 955 reports jet fuel (JF) burned in a gas turbine and hydroelectric (WAT) generation, but its only generators in EIA-860 are internal combustion engines burning oil.
+- Plant 56615 reports -147 MWh of hydroelectric generation, but its only generators are one that retired in 2022 and one that is still proposed.
+
 ```log
-2024-07-31 09:40:25,359 [WARNING] oge.oge.validation:132 There are 7 plant/fuel combinations with non-zero (missing) net generation or fuel consumed that are different in allocated EIA-923 and EIA-923 Input
-2024-07-31 09:40:25,360 [WARNING] oge.oge.validation:141 Percentage Difference:
-2024-07-31 09:40:25,360 [WARNING] oge.oge.validation:142 
-                                 net_generation_mwh  fuel_consumed_mmbtu  fuel_consumed_for_electricity_mmbtu ba_code
-plant_id_eia energy_source_code                                                                                      
-1316         NG                            0.087043             0.000000                             0.000000    SWPP
-10613        WDS                           0.000000             0.056065                             0.558523    NBSO
-54724        GEO                          -1.000000            -1.000000                            -1.000000     IID
-58256        MWH                          -1.000000             0.000000                             0.000000     PNM
-59817        SUN                          -1.000000            -1.000000                            -1.000000    PACE
-59825        WND                          -1.000000            -1.000000                            -1.000000    CPLE
-65498        WND                          -1.000000            -1.000000                            -1.000000    MISO
-2024-07-31 09:40:25,361 [WARNING] oge.oge.validation:145 EIA-923 Input Totals:
-2024-07-31 09:40:25,364 [WARNING] oge.oge.validation:146 
-                                 net_generation_mwh  fuel_consumed_mmbtu  fuel_consumed_for_electricity_mmbtu ba_code
-plant_id_eia energy_source_code                                                                                      
-1316         NG                          413.588001              14274.0                              14274.0    SWPP
-10613        WDS                       31047.793091             913514.0                              91699.0    NBSO
-54724        GEO                       98803.999023             337120.0                             337120.0     IID
-58256        MWH                         -83.000000                  0.0                                  0.0     PNM
-59817        SUN                          98.000001                336.0                                336.0    PACE
-59825        WND                        9972.000031              34024.0                              34024.0    CPLE
-65498        WND                        1157.999996               3950.0                               3950.0    MISO
-2024-07-31 09:40:25,364 [WARNING] oge.oge.validation:152 Allocated Totals:
-2024-07-31 09:40:25,365 [WARNING] oge.oge.validation:153 
-                                 net_generation_mwh  fuel_consumed_mmbtu  fuel_consumed_for_electricity_mmbtu ba_code
-plant_id_eia energy_source_code                                                                                      
-1316         NG                          449.588001              14274.0                              14274.0    SWPP
-10613        WDS                       31047.793091             964730.0                             142915.0    NBSO
-54724        GEO                           0.000000                  0.0                                  0.0     IID
-58256        MWH                                NaN                  NaN                                  NaN     PNM
-59817        SUN                           0.000000                  0.0                                  0.0    PACE
-59825        WND                                NaN                  NaN                                  NaN    CPLE
-65498        WND                                NaN                  NaN                                  NaN    MISO
+[WARNING] oge.oge.validation:148 There are 3 plant/fuel combinations with non-zero (missing) net generation or fuel consumed that are different in allocated EIA-923 and EIA-923 Input
+[WARNING] oge.oge.validation:153
+                                  gen_gf  fuel_gf  e_fuel_gf  gen_alloc  fuel_alloc  e_fuel_alloc source_table
+plant_id_eia energy_source_code
+955          JF                     76.0   1492.0     1492.0        NaN         NaN           NaN     input_gf
+             WAT                 15576.0  53147.0    53147.0        NaN         NaN           NaN     input_gf
+56615        WAT                  -147.0      0.0        0.0        NaN         NaN           NaN     input_gf
 ```
 
 ### Some fuel consumption are associated with an 'OTH' fuel type.

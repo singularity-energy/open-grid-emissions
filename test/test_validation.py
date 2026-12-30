@@ -14,6 +14,7 @@ from oge.validation import (
     check_totals_are_unchanged,
     check_unaccounted_electricity_is_not_blank,
     hourly_profile_source_metric,
+    identify_reporting_frequency,
 )
 import oge.validation as validation
 
@@ -434,3 +435,59 @@ def test_check_loss_ratios_are_plausible_accepts_bounds(caplog):
         check_loss_ratios_are_plausible(ratios, ["loss_ratio"])
 
     assert "outside the range" not in caplog.text
+
+
+@pytest.fixture
+def reporting_frequency_codes(monkeypatch):
+    """EIA-923 generation and fuel records with reporting frequency codes, returned
+    in place of the PUDL table: plant 1 reports annually, plant 2 reports monthly on
+    both the monthly ("M") and annual ("AM") forms, plant 3 has one annual and one
+    monthly record, and plant 4 has no code, as in years before 2018.
+    """
+    codes = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 2, 2, 3, 3, 4],
+            "reporting_frequency_code_prime_mover_energy_source": [
+                "A",
+                "A",
+                "M",
+                "AM",
+                "A",
+                "M",
+                pd.NA,
+            ],
+        }
+    )
+    monkeypatch.setattr(
+        validation.load_data, "load_pudl_table", lambda *args, **kwargs: codes
+    )
+
+
+def test_identify_reporting_frequency_labels_each_plant(reporting_frequency_codes):
+    """Each plant should get one data resolution, so the data keeps its number of
+    rows, and plants without a reporting frequency code should be assumed to report
+    monthly, following PUDL's EIA-923 allocation.
+
+    - "AM" counts as monthly, because those respondents report monthly values.
+    - A plant whose records have different frequencies is labeled "multiple".
+    - Plants with no code, or missing from the EIA-923 table, are "assumed_monthly".
+    """
+    df = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 2, 2, 3, 4, 5],
+            "net_generation_mwh": [10.0, 20.0, 30.0, 40.0, 50.0, 60.0],
+        }
+    )
+
+    result = identify_reporting_frequency(df, 2024)
+
+    assert result["eia_data_resolution"].tolist() == [
+        "annual",
+        "monthly",
+        "monthly",
+        "multiple",
+        "assumed_monthly",
+        "assumed_monthly",
+    ]
+    # the data itself is unchanged
+    pd.testing.assert_frame_equal(result[df.columns], df)

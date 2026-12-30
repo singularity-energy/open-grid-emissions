@@ -242,7 +242,7 @@ If you plan on contributing edits to the codebase that will be merged into the m
 	- The changes will be reviewed and discussed. Once any edits have been made, the code will be merged into the main branch.
 
 ## Conventions and standards
-- We generally follow the naming conventions used by the Public Utility Data Liberation Project: https://catalystcoop-pudl.readthedocs.io/en/latest/dev/naming_conventions.html
+- We generally follow the naming conventions used by the Public Utility Data Liberation Project: https://docs.catalyst.coop/pudl/en/stable/dev/naming_conventions.html
 - Functions should include descriptive docstrings (using the Google style guide https://google.github.io/styleguide/pyguide.html#383-functions-and-methods), inline comments should be used to describe individual steps, and variable names should be made descriptive (e.g. `cems_plants_with_missing_co2_data` not `cems_missing` or `cpmco2`)
 - All pandas merge operations should include the `validate` parameter to ensure that unintentional duplicate entries are not created (https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html)
 - All pandas groupby operations should include the `dropna=False` parameter so that data with missing groupby keys are not unintentionally dropped from the data.

@@ -2,13 +2,12 @@ import pandas as pd
 import numpy as np
 from itertools import product
 
-import pudl.analysis.allocate_gen_fuel as allocate_gen_fuel
-
 import oge.load_data as load_data
 import oge.validation as validation
 import oge.emissions as emissions
 import oge.energy_storage as energy_storage
 from oge.constants import CLEAN_FUELS, earliest_data_year
+from oge.download_data import earliest_puerto_rico_data_year
 from oge.column_checks import (
     get_dtypes,
     apply_dtypes,
@@ -34,8 +33,8 @@ def clean_eia923(
     calculate_nox_emissions: bool = True,
     calculate_so2_emissions: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """This is the coordinating function for cleaning and allocating generation and
-    fuel data in EIA-923.
+    """This is the coordinating function for cleaning the EIA-923 generation and fuel
+    data that PUDL allocates to generators.
 
     Args:
         year (int): year to consider.
@@ -55,40 +54,32 @@ def clean_eia923(
             electric allocation factor of each subplant-month and energy source, which
             is used to adjust CEMS data for CHP later in the pipeline.
     """
-    # Allocate fuel and generation across each generator-pm-energy source
-    gf = load_data.load_pudl_table("out_eia923__monthly_generation_fuel_combined", year)
-    bf = load_data.load_pudl_table("out_eia923__monthly_boiler_fuel", year)
-    gen = load_data.load_pudl_table("out_eia923__monthly_generation", year)
-    gens = load_data.load_pudl_table("out_eia__yearly_generators", year)
-    bga = load_data.load_pudl_table("core_eia860__assn_boiler_generator", year)
-
-    # NOTE: As of 12/7/2024, there is a bug in the pudl data where incorrect generators
-    # are getting introduced.
-    # See: https://github.com/catalyst-cooperative/pudl/issues/3987
-    # To fix this, we need to filter `gens` to remove data with a missing
-    # "data_maturity" column
-    # (As of 11/27/25) this is no longer needed, since these generators should be filtered out
-    # in the cleaning proces
-    # gens = gens[~gens["data_maturity"].isna()]
-
-    gf, bf, gen, bga, gens = allocate_gen_fuel.select_input_data(
-        gf=gf, bf=bf, gen=gen, bga=bga, gens=gens
-    )
-    gen_fuel_allocated = allocate_gen_fuel.allocate_gen_fuel_by_generator_energy_source(
-        gf,
-        bf,
-        gen,
-        bga,
-        gens,
-        freq="MS",
-    )
-    # NOTE: instead of running this in pudl, we can load the data directly from pudl.
-    # however, we have some changes to this code in the oge_dev
-    """
+    # load EIA-923 generation and fuel allocated to each generator and energy source.
+    # PUDL distributes the plant-level generation and fuel table to generators using
+    # the generation and boiler fuel tables, and generator capacity where those don't
+    # report data.
     gen_fuel_allocated = load_data.load_pudl_table(
         "out_eia923__monthly_generation_fuel_by_generator_energy_source", year
     )
-    """
+
+    # NOTE: (2026-12-30) PUDL's allocated table doesn't include Puerto Rico, because
+    # PUDL doesn't yet load Puerto Rico's EIA-923 data or its generator history, so we
+    # allocate Puerto Rico's data here until it does. Once PUDL includes it, this can be
+    # removed. See https://github.com/catalyst-cooperative/pudl/issues/457 and
+    # https://github.com/catalyst-cooperative/pudl/issues/5370
+    if year >= earliest_puerto_rico_data_year:
+        puerto_rico = allocate_puerto_rico_generation_fuel(year)
+        in_pudl = gen_fuel_allocated["plant_id_eia"].isin(puerto_rico["plant_id_eia"])
+        if in_pudl.any():
+            logger.warning(
+                f"PUDL's allocated EIA-923 data now includes {in_pudl.sum()} records "
+                "for Puerto Rico plants. These are replaced with OGE's Puerto Rico "
+                "allocation, which can now be removed in favor of PUDL's data."
+            )
+            gen_fuel_allocated = gen_fuel_allocated[~in_pudl]
+        gen_fuel_allocated = pd.concat(
+            [gen_fuel_allocated, puerto_rico], ignore_index=True
+        )
 
     # Remove plant/generator combinations not in EIA-860.
     # This situation can occur because some generators present in the allocated EIA-923
@@ -322,6 +313,121 @@ def clean_eia923(
         subplant_923,
         electric_allocation_factors,
     )
+
+
+def allocate_puerto_rico_generation_fuel(year: int) -> pd.DataFrame:
+    """Allocates Puerto Rico's EIA-923 generation and fuel to generators in proportion to
+    their nameplate capacity.
+
+    This function is temporary until Puerto Rico data is integrated upstream in PUDL.
+
+    This function follows the methodology used by PUDL's allocate_gen_fuel module, but is
+    able to use a simplified version using only the nameplate capacity methodology since
+    Puerto Rico generators do not report to the EIA-923 boiler table or generator table.
+
+    EIA-923 reports Puerto Rico's data by plant, prime mover, and energy source, without
+    the generation and boiler fuel tables that PUDL uses to allocate other states' data
+    to generators. This follows the steps PUDL uses for records without those tables.
+    Each record is matched to the plant's generators with the same prime mover and
+    energy source, or if there are none, the same prime mover, or if there are none, the
+    same energy source. At each step, existing generators are used if any match, and
+    otherwise generators of any status, since a plant whose generators are all still
+    listed as proposed can report data. Each record is then shared among its generators by
+    capacity. Records that match no generators are dropped, as in PUDL.
+
+    Args:
+        year (int): a four-digit year, 2018 or later.
+
+    Returns:
+        pd.DataFrame: generation and fuel by report_date, plant, generator, prime mover,
+            and energy source.
+    """
+
+    # generation and fuel columns that are shared among generators by capacity
+    puerto_rico_allocated_columns = [
+        "net_generation_mwh",
+        "fuel_consumed_mmbtu",
+        "fuel_consumed_for_electricity_mmbtu",
+    ]
+
+    generation_fuel = load_data.load_raw_eia923_puerto_rico_generation_fuel(year)[
+        ["report_date", "plant_id_eia", "prime_mover_code", "energy_source_code"]
+        + puerto_rico_allocated_columns
+    ]
+    # each Puerto Rico generator has a single energy source code
+    generators = load_data.load_puerto_rico_generators(year).rename(
+        columns={"energy_source_code_1": "energy_source_code"}
+    )
+    is_existing = generators["operational_status"] == "existing"
+
+    # match each record to generators, from the most to the least specific match
+    match_keys = [
+        ["plant_id_eia", "prime_mover_code", "energy_source_code"],
+        ["plant_id_eia", "prime_mover_code"],
+        ["plant_id_eia", "energy_source_code"],
+    ]
+    allocated = []
+    unmatched = generation_fuel
+    for keys in match_keys:
+        for candidates in [generators[is_existing], generators]:
+            matched = unmatched.merge(
+                candidates[keys + ["generator_id", "capacity_mw"]],
+                how="left",
+                on=keys,
+                validate="m:m",
+            )
+            is_matched = matched["generator_id"].notna()
+            allocated.append(matched[is_matched])
+            unmatched = matched.loc[~is_matched, generation_fuel.columns]
+    # warn about dropped records unless they are all zero
+    unmatched_data = unmatched[puerto_rico_allocated_columns]
+    if unmatched_data.fillna(0).ne(0).any(axis=None):
+        logger.warning(
+            f"Dropping {len(unmatched)} Puerto Rico EIA-923 records that match no "
+            "generators, with totals of:\n"
+            + unmatched_data.sum(min_count=1).to_string()
+        )
+    allocated = pd.concat(allocated, ignore_index=True)
+
+    # share each record among its generators by capacity
+    record_keys = [
+        "report_date",
+        "plant_id_eia",
+        "prime_mover_code",
+        "energy_source_code",
+    ]
+    total_capacity = allocated.groupby(record_keys, dropna=False)[
+        "capacity_mw"
+    ].transform("sum")
+    allocated[puerto_rico_allocated_columns] = allocated[
+        puerto_rico_allocated_columns
+    ].mul(allocated["capacity_mw"] / total_capacity, axis=0)
+
+    # label each row with the generator's own prime mover, since a record matched on
+    # energy source alone has a different one
+    allocated = allocated.drop(columns="prime_mover_code").merge(
+        generators[["plant_id_eia", "generator_id", "prime_mover_code"]],
+        how="left",
+        on=["plant_id_eia", "generator_id"],
+        validate="m:1",
+    )
+    allocated = (
+        allocated.groupby(
+            [
+                "report_date",
+                "plant_id_eia",
+                "generator_id",
+                "prime_mover_code",
+                "energy_source_code",
+            ],
+            dropna=False,
+        )[puerto_rico_allocated_columns]
+        .sum(min_count=1)
+        .reset_index()
+    )
+
+    allocated = apply_dtypes(allocated)
+    return allocated
 
 
 def remove_double_counted_data_for_plant_6559(

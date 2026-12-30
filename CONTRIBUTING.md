@@ -92,7 +92,7 @@ All path logic funnels through `get_oge_data_store()`/`get_pudl_data_store()`, w
 
 ### Loading & the canonical schema (`load_data.py`, `data_cleaning.py`)
 
-`load_data` is where raw source column names/units get translated into OGE's internal naming convention — e.g. CEMS's `gross_load_mw` → `gross_generation_mwh`, `heat_content_mmbtu` → `fuel_consumed_mmbtu`, `co2_mass_tons` converted to `co2_mass_lb` via `ConversionFactors`. Once data leaves `load_data`, downstream modules assume OGE's naming/units, not the source system's. `data_cleaning.clean_eia923` doesn't reimplement EIA-923 allocation logic — it calls into PUDL's own `pudl.analysis.allocate_gen_fuel` to allocate generation/fuel down to the generator-energy-source level, then layers OGE-specific filtering (e.g. dropping cancelled-status generators via `constants.cancelled_status_codes`) on top.
+`load_data` is where raw source column names/units get translated into OGE's internal naming convention — e.g. CEMS's `gross_load_mw` → `gross_generation_mwh`, `heat_content_mmbtu` → `fuel_consumed_mmbtu`, `co2_mass_tons` converted to `co2_mass_lb` via `ConversionFactors`. Once data leaves `load_data`, downstream modules assume OGE's naming/units, not the source system's. `data_cleaning.clean_eia923` doesn't implement EIA-923 allocation logic — it loads PUDL's `out_eia923__monthly_generation_fuel_by_generator_energy_source` table, in which PUDL has already allocated generation/fuel down to the generator-energy-source level, then layers OGE-specific filtering (e.g. dropping generators missing from OGE's EIA-860 generator list, which excludes cancelled-status generators via `constants.cancelled_status_codes`) on top.
 
 ### Schema registry (`column_checks.py`)
 
@@ -128,7 +128,7 @@ Manual changes to reported categorical data, emission/conversion factor tables, 
 
 ## Code style
 
-Enforced by `ruff` (see `pyproject.toml`): line length 88, double quotes, Google-convention docstrings. Beyond what's enforced, the existing codebase consistently follows these conventions — match them in new/edited code. Column/table naming generally follows [PUDL's naming conventions](https://catalystcoop-pudl.readthedocs.io/en/latest/dev/naming_conventions.html), since OGE builds directly on PUDL tables — match PUDL's naming when adding a column derived from or parallel to a PUDL field, rather than inventing a new convention.
+Enforced by `ruff` (see `pyproject.toml`): line length 88, double quotes, Google-convention docstrings. Beyond what's enforced, the existing codebase consistently follows these conventions — match them in new/edited code. Column/table naming generally follows [PUDL's naming conventions](https://docs.catalyst.coop/pudl/en/stable/dev/naming_conventions.html), since OGE builds directly on PUDL tables — match PUDL's naming when adding a column derived from or parallel to a PUDL field, rather than inventing a new convention.
 
 - **Docstrings**: Google style with `Args:`/`Returns:`/`Raises:` sections and full type annotations in both the signature and the docstring, e.g. `df (pd.DataFrame): data frame to operate on.` Every public function has one.
 - **Imports**: stdlib first, then third-party (pandas/numpy typically first), blank line, then local `oge` imports. Local imports mix `import oge.<module> as <module>` (for modules used many times) and `from oge.<module> import <thing>` (for specific helpers/constants); multi-name imports from `oge.constants` use a parenthesized multi-line list.

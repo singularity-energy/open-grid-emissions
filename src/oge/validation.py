@@ -675,6 +675,14 @@ def check_missing_or_zero_generation_matches(combined_gen_data, year):
 def identify_reporting_frequency(df: pd.DataFrame, year: int) -> pd.DataFrame:
     """Identifies if EIA data was reported as an annual total or monthly totals.
 
+    The reporting frequency comes from the code that EIA-923 reports for each prime
+    mover and energy source in the generation and fuel table. "A" means the data was
+    reported as an annual total, while "M" and "AM" mean that monthly values were
+    reported. A plant is labeled "annual" or "monthly" if all of its prime mover and
+    energy source records have the same frequency, and "multiple" if they don't.
+    These codes are only available from 2018, so plants without a code are labeled
+    "assumed_monthly", following PUDL's EIA-923 allocation.
+
     Args:
         df (pd.DataFrame): the data to identify the reporting frequency of
         year (int): the data year
@@ -682,25 +690,34 @@ def identify_reporting_frequency(df: pd.DataFrame, year: int) -> pd.DataFrame:
     Returns:
         pd.DataFrame: df with the `eia_data_resolution` column added
     """
-
-    # load data about the respondent frequency for each plant and merge into the EIA-923 data
-    plant_frequency = load_data.load_pudl_table(
-        "out_eia__yearly_plants",
+    # load the reporting frequency of each prime mover and energy source
+    frequency = load_data.load_pudl_table(
+        "out_eia923__monthly_generation_fuel_combined",
         year,
-        columns=["plant_id_eia", "reporting_frequency_code"],
+        columns=["plant_id_eia", "reporting_frequency_code_prime_mover_energy_source"],
     )
-    plant_frequency["reporting_frequency_code"] = plant_frequency[
-        "reporting_frequency_code"
-    ].fillna("multiple")
-    # rename the column and recode the values
-    plant_frequency = plant_frequency.rename(
-        columns={"reporting_frequency_code": "eia_data_resolution"}
+    frequency = frequency.rename(
+        columns={
+            "reporting_frequency_code_prime_mover_energy_source": "eia_data_resolution"
+        }
     )
-    plant_frequency["eia_data_resolution"] = plant_frequency[
-        "eia_data_resolution"
-    ].replace({"A": "annual", "AM": "monthly", "M": "monthly"})
-    # merge the data resolution column into the EIA data
-    eia_data = df.merge(plant_frequency, how="left", on="plant_id_eia", validate="m:1")
+    # "AM" respondents report monthly values on the annual form
+    frequency["eia_data_resolution"] = frequency["eia_data_resolution"].replace(
+        {"A": "annual", "AM": "monthly", "M": "monthly"}
+    )
+
+    # label plants whose records have different frequencies as "multiple"
+    frequency = frequency.dropna(subset="eia_data_resolution").drop_duplicates()
+    is_mixed = frequency["plant_id_eia"].duplicated(keep=False)
+    frequency.loc[is_mixed, "eia_data_resolution"] = "multiple"
+    frequency = frequency.drop_duplicates()
+
+    # merge the data resolution column into the EIA data, and assume that plants
+    # without a reporting frequency code report monthly
+    eia_data = df.merge(frequency, how="left", on="plant_id_eia", validate="m:1")
+    eia_data["eia_data_resolution"] = eia_data["eia_data_resolution"].fillna(
+        "assumed_monthly"
+    )
     return eia_data
 
 
