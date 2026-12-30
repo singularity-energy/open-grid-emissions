@@ -8,10 +8,12 @@ To help data users understand the quality of the published data, the dataset inc
 ### Input Data Source
 Indicates what percentage of the output data values came from either EIA-923 data or CEMS data. This percentage is calculated for `subplant-hours `(essentially the number of observations), `net_generation_mwh`, `co2_mass_lb`, and `co2_mass_lb_for_electricity`.
 
-Useful for understanding how much of the hourly data represents measured hourly data (CEMS) versus shaped hourly data (EIA).
+Useful for understanding how much of the hourly data represents measured hourly data (CEMS) versus shaped hourly data (EIA). EIA data is further divided by how each plant reports to EIA-923, as described under Annually reported EIA Data below: `eia_annual`, `eia_monthly`, `eia_multiple`, or `eia_assumed_monthly`.
 
 ### Annually reported EIA Data
 Summarize the percent of input EIA data that was reported annually, the percent of output data that uses the annually-reported EIA data, and the percent of output data that uses mixed CEMS and annually-reported EIA data.
+
+The reporting frequency comes from the code that EIA-923 reports for each prime mover and energy source in the generation and fuel table, since this is the authoritative source of EIA data. Data is annual where the code is "A", meaning that the plant reported an annual total and EIA distributed it to months. Data is monthly where the code is "M" or "AM", meaning that the plant reported monthly values. A plant is labeled as multiple when some of its prime movers and energy sources report annually and others monthly. These codes are only available from 2018, so plants without a code are assumed to report monthly, as PUDL does when it allocates EIA-923 data to generators.
 
 ### CEMS Gross-to-Net Methods
 Indicates what percentage of `gross_generation_mwh` in CEMS was converted to `net_generation_mwh` using each method. Methods are listed in order of preference in the hierarchy.
