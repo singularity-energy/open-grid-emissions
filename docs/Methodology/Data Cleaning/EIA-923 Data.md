@@ -67,6 +67,9 @@ Net generation data from the GF table is allocated to individual generators prop
 
 Because fuel consumption in the out_eia923__boiler_fuel table is reported per `boiler_id`, we must first map this data to generators using the Boiler-Generator Association table from EIA-860. For boilers that have a 1:m or m:m relationship with generators, we allocate the reported fuel to each associated generator based on the nameplate capacity of each generator. So if boiler "1" was associated with generator A (25 MW) and generator B (75 MW), 25% of the fuel consumption would be allocated to generator A and 75% would be allocated to generator B.
 
+### Puerto Rico
+EIA-923 reports Puerto Rico's data on a separate sheet, with only a GF table and no G or BF tables. Until PUDL includes Puerto Rico's data in its allocation, the pipeline allocates it from 2018 on, following the same steps PUDL uses for GF records that have no G or BF data. Each record is shared among the plant's generators with the same prime mover and energy source, in proportion to their nameplate capacity. If no generator at the plant has that combination, the record is shared among the generators with the same prime mover, or if there are none, the same energy source. Existing generators are used if any match, and otherwise generators of any status, since a new plant can report data while its generators are still listed as proposed. Records that match no generators are dropped. The generators come from the December EIA-860M of each year.
+
 At the end of this process, each generator is associated with multiple records for each month, which represent the total amount of fuel consumption and net generation associated with each `energy_source_code` consumed by a generator. Before aggregating the data to the generator level, we perform several intermediate calculations that rely on information about the volume of each specific fuel consumed in a generator.
 
 ## Updating energy source codes

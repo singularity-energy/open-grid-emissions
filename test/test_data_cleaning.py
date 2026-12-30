@@ -870,3 +870,87 @@ def test_remove_double_counted_data_for_plant_6559_corrected_upstream(
         )
     pd.testing.assert_frame_equal(corrected, plant_6559_allocated)
     assert "EIA may have corrected the data" in caplog.text
+
+
+@pytest.fixture
+def puerto_rico_data(monkeypatch):
+    """Puerto Rico generators and generation and fuel records for one month, returned
+    in place of the raw EIA-860M and EIA-923 files.
+
+    - Plant 1 has two existing steam generators burning gas (100 and 300 MW) and a
+      proposed one (200 MW). Its records are a gas steam record that matches all three,
+      an oil steam record that matches no fuel, and a gas turbine record that matches
+      no prime mover.
+    - Plant 2's only generator is a proposed solar generator, which reports data.
+    - Plant 3 has no generators, so its record can't be allocated.
+
+    Fuel is ten times net generation in every record, so shares can be checked on both.
+    """
+    generators = pd.DataFrame(
+        {
+            "plant_id_eia": [1, 1, 1, 2],
+            "generator_id": ["A", "B", "C", "D"],
+            "prime_mover_code": ["ST", "ST", "ST", "PV"],
+            "energy_source_code_1": ["NG", "NG", "NG", "SUN"],
+            "capacity_mw": [100.0, 300.0, 200.0, 50.0],
+            "operational_status": ["existing", "existing", "proposed", "proposed"],
+        }
+    )
+    generation_fuel = pd.DataFrame(
+        {
+            "report_date": pd.Timestamp("2024-01-01"),
+            "plant_id_eia": [1, 1, 1, 2, 3],
+            "prime_mover_code": ["ST", "ST", "GT", "PV", "ST"],
+            "energy_source_code": ["NG", "DFO", "NG", "SUN", "NG"],
+            "net_generation_mwh": [400.0, 40.0, 80.0, 10.0, 1000.0],
+        }
+    )
+    generation_fuel["fuel_consumed_mmbtu"] = generation_fuel["net_generation_mwh"] * 10
+    generation_fuel["fuel_consumed_for_electricity_mmbtu"] = generation_fuel[
+        "fuel_consumed_mmbtu"
+    ]
+    monkeypatch.setattr(
+        data_cleaning.load_data,
+        "load_raw_eia923_puerto_rico_generation_fuel",
+        lambda year: generation_fuel,
+    )
+    monkeypatch.setattr(
+        data_cleaning.load_data, "load_puerto_rico_generators", lambda year: generators
+    )
+
+
+def test_allocate_puerto_rico_generation_fuel_by_capacity(puerto_rico_data, caplog):
+    """Each Puerto Rico record should be shared by capacity among the plant's generators
+    with the most specific match, following PUDL's allocation of records that have no
+    generator or boiler fuel data.
+
+    - The gas steam record goes to the existing generators only, by capacity, and not
+      to the proposed generator in the same group.
+    - The oil record matches the steam generators on prime mover alone.
+    - The gas turbine record matches the steam generators on energy source alone, and
+      is labeled with their prime mover.
+    - A plant whose only generator is proposed still gets its data.
+    - A record with no generators is dropped with a warning.
+    """
+    result = data_cleaning.allocate_puerto_rico_generation_fuel(2024)
+
+    allocated = {
+        (row.generator_id, row.prime_mover_code, row.energy_source_code): (
+            row.net_generation_mwh
+        )
+        for row in result.itertuples()
+    }
+    assert allocated == {
+        ("A", "ST", "NG"): 100.0 + 20.0,
+        ("A", "ST", "DFO"): 10.0,
+        ("B", "ST", "NG"): 300.0 + 60.0,
+        ("B", "ST", "DFO"): 30.0,
+        ("D", "PV", "SUN"): 10.0,
+    }
+    # fuel is shared in the same proportions as net generation
+    np.testing.assert_allclose(
+        result["fuel_consumed_mmbtu"], result["net_generation_mwh"] * 10
+    )
+    # everything but plant 3's record is kept
+    assert result["net_generation_mwh"].sum() == 530.0
+    assert "Dropping 1 Puerto Rico EIA-923 records" in caplog.text
