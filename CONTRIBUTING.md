@@ -92,7 +92,7 @@ All path logic funnels through `get_oge_data_store()`/`get_pudl_data_store()`, w
 
 ### Loading & the canonical schema (`load_data.py`, `data_cleaning.py`)
 
-`load_data` is where raw source column names/units get translated into OGE's internal naming convention — e.g. CEMS's `gross_load_mw` → `gross_generation_mwh`, `heat_content_mmbtu` → `fuel_consumed_mmbtu`, `co2_mass_tons` converted to `co2_mass_lb` via `ConversionFactors`. Once data leaves `load_data`, downstream modules assume OGE's naming/units, not the source system's. `data_cleaning.clean_eia923` doesn't reimplement EIA-923 allocation logic — it calls into PUDL's own `pudl.analysis.allocate_gen_fuel` to allocate generation/fuel down to the generator-energy-source level, then layers OGE-specific filtering (e.g. dropping cancelled-status generators via `constants.cancelled_status_codes`) on top.
+`load_data` is where raw source column names/units get translated into OGE's internal naming convention — e.g. CEMS's `gross_load_mw` → `gross_generation_mwh`, `heat_content_mmbtu` → `fuel_consumed_mmbtu`, `co2_mass_tons` converted to `co2_mass_lb` via `ConversionFactors`. Once data leaves `load_data`, downstream modules assume OGE's naming/units, not the source system's. `data_cleaning.clean_eia923` doesn't implement EIA-923 allocation logic — it loads PUDL's `out_eia923__monthly_generation_fuel_by_generator_energy_source` table, in which PUDL has already allocated generation/fuel down to the generator-energy-source level, then layers OGE-specific filtering (e.g. dropping generators missing from OGE's EIA-860 generator list, which excludes cancelled-status generators via `constants.cancelled_status_codes`) on top.
 
 ### Schema registry (`column_checks.py`)
 

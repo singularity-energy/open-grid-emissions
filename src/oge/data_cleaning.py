@@ -2,8 +2,6 @@ import pandas as pd
 import numpy as np
 from itertools import product
 
-import pudl.analysis.allocate_gen_fuel as allocate_gen_fuel
-
 import oge.load_data as load_data
 import oge.validation as validation
 import oge.emissions as emissions
@@ -34,8 +32,8 @@ def clean_eia923(
     calculate_nox_emissions: bool = True,
     calculate_so2_emissions: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """This is the coordinating function for cleaning and allocating generation and
-    fuel data in EIA-923.
+    """This is the coordinating function for cleaning the EIA-923 generation and fuel
+    data that PUDL allocates to generators.
 
     Args:
         year (int): year to consider.
@@ -55,40 +53,13 @@ def clean_eia923(
             electric allocation factor of each subplant-month and energy source, which
             is used to adjust CEMS data for CHP later in the pipeline.
     """
-    # Allocate fuel and generation across each generator-pm-energy source
-    gf = load_data.load_pudl_table("out_eia923__monthly_generation_fuel_combined", year)
-    bf = load_data.load_pudl_table("out_eia923__monthly_boiler_fuel", year)
-    gen = load_data.load_pudl_table("out_eia923__monthly_generation", year)
-    gens = load_data.load_pudl_table("out_eia__yearly_generators", year)
-    bga = load_data.load_pudl_table("core_eia860__assn_boiler_generator", year)
-
-    # NOTE: As of 12/7/2024, there is a bug in the pudl data where incorrect generators
-    # are getting introduced.
-    # See: https://github.com/catalyst-cooperative/pudl/issues/3987
-    # To fix this, we need to filter `gens` to remove data with a missing
-    # "data_maturity" column
-    # (As of 11/27/25) this is no longer needed, since these generators should be filtered out
-    # in the cleaning proces
-    # gens = gens[~gens["data_maturity"].isna()]
-
-    gf, bf, gen, bga, gens = allocate_gen_fuel.select_input_data(
-        gf=gf, bf=bf, gen=gen, bga=bga, gens=gens
-    )
-    gen_fuel_allocated = allocate_gen_fuel.allocate_gen_fuel_by_generator_energy_source(
-        gf,
-        bf,
-        gen,
-        bga,
-        gens,
-        freq="MS",
-    )
-    # NOTE: instead of running this in pudl, we can load the data directly from pudl.
-    # however, we have some changes to this code in the oge_dev
-    """
+    # load EIA-923 generation and fuel allocated to each generator and energy source.
+    # PUDL distributes the plant-level generation and fuel table to generators using
+    # the generation and boiler fuel tables, and generator capacity where those don't
+    # report data.
     gen_fuel_allocated = load_data.load_pudl_table(
         "out_eia923__monthly_generation_fuel_by_generator_energy_source", year
     )
-    """
 
     # Remove plant/generator combinations not in EIA-860.
     # This situation can occur because some generators present in the allocated EIA-923
