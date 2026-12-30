@@ -1,0 +1,40 @@
+# Build the MyST docs and check their links on every pull request that changes them.
+# Runs for pull requests into any branch, so stacked PRs are checked too.
+name: Docs
+
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - ".github/workflows/docs.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Install MyST
+        run: npm install -g mystmd
+      - name: Build HTML (fails on errors)
+        run: myst build --html --strict
+
+  link-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Install MyST
+        run: npm install -g mystmd
+      - name: Check links
+        run: myst build --check-links --strict

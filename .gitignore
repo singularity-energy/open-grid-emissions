@@ -22,3 +22,7 @@ notebooks/*/.ipynb_checkpoints
 
 # VS Code
 .vscode/
+
+# MyST docs build output
+docs/_build/
+docs/exports/
