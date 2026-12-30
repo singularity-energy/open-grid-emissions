@@ -24,6 +24,8 @@ project:
         - "https://catalystcoop-pudl.readthedocs.io/**"
         # DOI links that redirect to PNAS
         - "https://doi.org/10.1073/**"
+        # The HIFLD portal answers automated requests with 403
+        - "https://gii.dhs.gov/**"
     # MyST fetches citation data for DOI links from doi.org, which sometimes fails to
     # answer. Without the data, the citation is shown as a plain DOI link, so warn
     # rather than fail the build.
