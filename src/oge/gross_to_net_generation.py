@@ -14,6 +14,13 @@ from oge.logging_util import get_logger
 
 logger = get_logger(__name__)
 
+# Plausible range of annual plant heat rates (CEMS fuel consumed divided by EIA-923 net
+# generation), in mmbtu/MWh. These are the bounds GRETA uses to screen CEMS and EIA-923
+# data (from Rossol et al. 2019), for non-CHP units. Here they are applied to total fuel
+# consumed, so a CHP plant could have a heat rate above the upper bound.
+MIN_PLAUSIBLE_HEAT_RATE_MMBTU_PER_MWH = 4.5
+MAX_PLAUSIBLE_HEAT_RATE_MMBTU_PER_MWH = 40.0
+
 
 def convert_gross_to_net_generation(
     cems: pd.DataFrame,
@@ -217,6 +224,8 @@ def calculate_gross_to_net_conversion_factors(
             {
                 "datetime_utc": "count",
                 "gross_generation_mwh": "sum",
+                # keep fuel blank where it is missing for the whole month
+                "fuel_consumed_mmbtu": lambda x: x.sum(min_count=1),
                 "energy_source_code": "first",
             }
         )
@@ -308,13 +317,20 @@ def calculate_gross_to_net_conversion_factors(
         .sum()
         .reset_index()
     )
+    # include CEMS fuel consumed, to calculate the heat rate that the plant's EIA-923
+    # net generation implies
     annual_plant_ratio = (
         combined_gen_data[combined_gen_data["data_source"] == "both"]
         .dropna(subset=["gross_generation_mwh", "net_generation_mwh"])
         .groupby(["plant_id_eia"], dropna=False)[
-            ["gross_generation_mwh", "net_generation_mwh", "hours_in_month"]
+            [
+                "gross_generation_mwh",
+                "net_generation_mwh",
+                "fuel_consumed_mmbtu",
+                "hours_in_month",
+            ]
         ]
-        .sum()
+        .sum(min_count=1)
         .reset_index()
     )
     # calculate a fleet-level ratio
@@ -389,6 +405,14 @@ def calculate_gross_to_net_conversion_factors(
         - annual_plant_ratio["gross_generation_mwh"]
     ) / (annual_plant_ratio["hours_in_month"])
 
+    # calculate the heat rate implied by matching the plant's EIA-923 net generation,
+    # leaving it blank unless both fuel consumed and net generation are positive
+    plant_fuel = annual_plant_ratio["fuel_consumed_mmbtu"]
+    plant_net = annual_plant_ratio["net_generation_mwh"]
+    annual_plant_ratio["annual_plant_heat_rate_mmbtu_per_mwh"] = plant_fuel.where(
+        plant_fuel > 0
+    ) / plant_net.where(plant_net > 0)
+
     # flag anomalous plant ratios
     validation.identify_anomalous_annual_plant_gtn_ratios(annual_plant_ratio, year)
 
@@ -401,7 +425,7 @@ def calculate_gross_to_net_conversion_factors(
         columns=["gross_generation_mwh", "net_generation_mwh"]
     )
     annual_plant_ratio = annual_plant_ratio.drop(
-        columns=["gross_generation_mwh", "net_generation_mwh"]
+        columns=["gross_generation_mwh", "net_generation_mwh", "fuel_consumed_mmbtu"]
     )
     annual_fleet_ratio = annual_fleet_ratio.drop(
         columns=["gross_generation_mwh", "net_generation_mwh"]
@@ -520,6 +544,9 @@ def filter_gtn_conversion_factors(gtn_conversions: pd.DataFrame) -> pd.DataFrame
     or all annual_plant_ratio so that the annual plant total net generation matches. We
     remove any annual_subplant_ratios if they are not available for all subplants at a
     plant.
+    Finally, where no subplant- or plant-specific factor is left, we use the plant ratio
+    anyway if the heat rate implied by the plant's EIA-923 net generation is plausible,
+    rather than falling back to fleet or default ratios that trust CEMS gross generation.
 
     Args:
         gtn_conversions (pd.DataFrame): output of
@@ -539,6 +566,7 @@ def filter_gtn_conversion_factors(gtn_conversions: pd.DataFrame) -> pd.DataFrame
             "minimum_gross_generation_mwh",
             "maximum_gross_generation_mwh",
             "capacity_mw",
+            "annual_plant_heat_rate_mmbtu_per_mwh",
             "annual_subplant_ratio",
             "annual_plant_ratio",
             "annual_fleet_ratio",
@@ -650,6 +678,23 @@ def filter_gtn_conversion_factors(gtn_conversions: pd.DataFrame) -> pd.DataFrame
     # we want to remove any shift factors so that they don't accidentally get applied
     # as negative generation
     factors_to_use[factors_to_use["data_source"] == "cems_only"]
+
+    # where no plant-specific factor is left, the fleet or default ratios would trust
+    # the CEMS gross generation over EIA-923. Use the plant ratio anyway if the heat
+    # rate implied by the plant's EIA-923 net generation is plausible
+    no_plant_specific_factor = factors_to_use[method_hierarchy].isna().all(axis=1)
+    plausible_heat_rate = factors_to_use[
+        "annual_plant_heat_rate_mmbtu_per_mwh"
+    ].between(
+        MIN_PLAUSIBLE_HEAT_RATE_MMBTU_PER_MWH, MAX_PLAUSIBLE_HEAT_RATE_MMBTU_PER_MWH
+    )
+    use_plant_ratio = no_plant_specific_factor & plausible_heat_rate
+    unfiltered_plant_ratio = factors_to_use["plant_id_eia"].map(
+        gtn_conversions.groupby("plant_id_eia")["annual_plant_ratio"].first()
+    )
+    factors_to_use.loc[use_plant_ratio, "annual_plant_ratio"] = unfiltered_plant_ratio[
+        use_plant_ratio
+    ]
 
     return factors_to_use
 
